@@ -283,7 +283,7 @@
   "cboard.components.CommunicatorToolbar.disagree": "არ ვეთანხმები",
   "cboard.components.CommunicatorToolbar.agree": "ვეთანხმები",
   "cboard.components.CommunicatorToolbar.defaultBoardImageAlt": "დაფის ანოტაცია",
-  "cboard.components.CommunicatorToolbar.rootBoardDescription": "Fluent board with folders containing categories of symbols. It Mulberry symbols without any color scheme. ",
+  "cboard.components.CommunicatorToolbar.rootBoardDescription": "Fluent board with folders containing categories of symbols. It uses Mulberry symbols and the RESTORE-Skills color scheme. ",
   "cboard.components.CommunicatorToolbar.picSeePalBoardDescription": "ფიქსირებული დაფა ძირითადი ლექსიკონით, განაწილებული 11 სვეტსა და 6 რიგად. იყენებს ARASAAC სიმბოლოებს და ფიცჯერალდის ფერთა სქემას.",
   "cboard.components.CommunicatorToolbar.close": "დახურვა",
   "cboard.components.CommunicatorToolbar.SyncButton.offline": "ხაზგარეშე რეჟიმში",

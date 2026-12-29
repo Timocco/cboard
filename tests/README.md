@@ -34,7 +34,7 @@ await cboard.toggleOutputBarVisibility();
 await cboard.verifyFontSizeChanged();
 
 // Export Workflows
-await cboard.selectSingleBoard('Cboard Classic Home');
+await cboard.selectSingleBoard('home');
 await cboard.selectSingleBoardFormat('PDF');
 const download = await cboard.triggerSingleBoardExportAndWaitForDownload();
 await cboard.verifyDownloadedPdfFile(download);

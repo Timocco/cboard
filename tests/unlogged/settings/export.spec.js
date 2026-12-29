@@ -35,7 +35,7 @@ test.describe('Cboard - Export Settings', () => {
   }) => {
     await cboard.selectSingleBoardFormat('Cboard');
     await cboard.verifySingleExportButtonDisabled();
-    await cboard.selectSingleBoard('Cboard Classic Home');
+    await cboard.selectSingleBoard('home');
     await cboard.verifySingleExportButtonEnabled();
   });
 
@@ -64,7 +64,7 @@ test.describe('Cboard - Export Settings', () => {
   test('should keep single board export button disabled when a board is selected but no format is chosen', async ({
     page
   }) => {
-    await cboard.selectSingleBoard('Cboard Classic Home');
+    await cboard.selectSingleBoard('home');
     await cboard.verifySingleExportButtonDisabled();
   });
 
@@ -77,7 +77,7 @@ test.describe('Cboard - Export Settings', () => {
   test('should download a single board in Cboard format and verify the file name', async ({
     page
   }) => {
-    await cboard.selectSingleBoard('Cboard Classic Home');
+    await cboard.selectSingleBoard('home');
     await cboard.selectSingleBoardFormat('Cboard');
     const download = await cboard.triggerSingleBoardExportAndWaitForDownload();
     await cboard.verifyDownloadedFileName(download, 'board.json');
@@ -87,7 +87,7 @@ test.describe('Cboard - Export Settings', () => {
   test('should download a single board in OpenBoard format and verify the file name', async ({
     page
   }) => {
-    await cboard.selectSingleBoard('Cboard Classic Home');
+    await cboard.selectSingleBoard('home');
     await cboard.selectSingleBoardFormat('OpenBoard');
     const download = await cboard.triggerSingleBoardExportAndWaitForDownload();
     await cboard.verifyDownloadedFileName(download, 'board.obf');
@@ -97,7 +97,7 @@ test.describe('Cboard - Export Settings', () => {
   test('should download a single board in PDF format and verify the file name', async ({
     page
   }) => {
-    await cboard.selectSingleBoard('Cboard Classic Home');
+    await cboard.selectSingleBoard('home');
     await cboard.selectSingleBoardFormat('PDF');
     const download = await cboard.triggerSingleBoardExportAndWaitForDownload();
     await cboard.verifyDownloadedFileName(download, 'board.pdf');

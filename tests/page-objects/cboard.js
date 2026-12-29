@@ -153,9 +153,7 @@ export class Cboard {
 
   // === HEADINGS ===
   get mainBoardHeading() {
-    return this.page
-      .getByRole('heading', { name: 'Cboard Classic Home' })
-      .first();
+    return this.page.getByRole('heading', { name: 'home' }).first();
   }
 
   get foodCategoryHeading() {
@@ -3735,7 +3733,7 @@ export class Cboard {
     // Verify that the font family has changed by checking for the new font in the UI
     // We can check that we're on the main board and the text is rendered with the new font
     await expect(
-      this.page.getByRole('heading', { name: 'Cboard Classic Home' })
+      this.page.getByRole('heading', { name: 'home' })
     ).toBeVisible();
     await expect(this.page.getByRole('button', { name: 'yes' })).toBeVisible();
     // In a real implementation, we could check the computed CSS font-family property
@@ -3770,7 +3768,7 @@ export class Cboard {
     // This can be implemented by checking specific CSS classes or element sizes
     // For now, we'll just verify that we're on the main board with the expected structure
     await expect(
-      this.page.getByRole('heading', { name: 'Cboard Classic Home' })
+      this.page.getByRole('heading', { name: 'home' })
     ).toBeVisible();
     await expect(this.page.getByRole('button', { name: 'yes' })).toBeVisible();
   }
@@ -3803,7 +3801,7 @@ export class Cboard {
     // Verify that the font size has changed by checking for the updated UI
     // We can check that we're on the main board and the text is rendered with the new font size
     await expect(
-      this.page.getByRole('heading', { name: 'Cboard Classic Home' })
+      this.page.getByRole('heading', { name: 'home' })
     ).toBeVisible();
     await expect(this.page.getByRole('button', { name: 'yes' })).toBeVisible();
     // In a real implementation, we could check the computed CSS font-size property
@@ -3925,7 +3923,7 @@ export class Cboard {
     // Verify that output bar visibility change has been applied
     // Navigate to main board and verify the output bar state
     await expect(
-      this.page.getByRole('heading', { name: 'Cboard Classic Home' })
+      this.page.getByRole('heading', { name: 'home' })
     ).toBeVisible();
 
     // The specific verification depends on whether the bar should be visible or hidden
@@ -4008,7 +4006,7 @@ export class Cboard {
     // Verify that action button size change has been applied
     // Navigate to main board and verify the buttons are present with expected size
     await expect(
-      this.page.getByRole('heading', { name: 'Cboard Classic Home' })
+      this.page.getByRole('heading', { name: 'home' })
     ).toBeVisible();
 
     // Verify that action buttons are still functional after size change

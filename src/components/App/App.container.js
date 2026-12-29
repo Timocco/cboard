@@ -148,10 +148,13 @@ export class AppContainer extends Component {
 
     this.handleDataRefresh('App started');
     keepalive();
+    // Capture, so that it also hears clicks that a component stops
+    document.addEventListener('click', keepalive, true);
   }
 
   componentWillUnmount() {
     cleanUpCvaOnResume(this.handleCvaResume);
+    document.removeEventListener('click', keepalive, true);
     document.removeEventListener(
       'visibilitychange',
       this.handleWebVisibilityChange

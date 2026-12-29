@@ -4,7 +4,6 @@ import { injectIntl, intlShape } from 'react-intl';
 import { connect } from 'react-redux';
 import keycode from 'keycode';
 import shortid from 'shortid';
-import keepalive from '../../../keepalive';
 import messages from '../Board.messages';
 import { showNotification } from '../../Notifications/Notifications.actions';
 import { isAndroid } from '../../../cordova-util';
@@ -260,7 +259,6 @@ export class OutputContainer extends Component {
   };
 
   handleOutputClick = (event) => {
-    keepalive();
     const targetEl = event.target;
     const targetElLow = targetEl.tagName.toLowerCase();
     if (targetElLow === 'div' || targetElLow === 'p') {
