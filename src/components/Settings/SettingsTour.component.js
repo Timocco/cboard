@@ -4,34 +4,21 @@ import Joyride, { STATUS } from 'react-joyride';
 import messages from './Settings.messages';
 import { FormattedMessage, intlShape } from 'react-intl';
 import { Swiper, SwiperSlide } from 'swiper/react';
-import SwiperCore, { Navigation, Pagination, Autoplay } from 'swiper/core';
-import 'swiper/swiper.min.css';
-import 'swiper/components/navigation/navigation.min.css';
-import 'swiper/components/pagination/pagination.min.css';
+import { Navigation, Pagination, Autoplay } from 'swiper/modules';
+import 'swiper/css';
+import 'swiper/css/navigation';
+import 'swiper/css/pagination';
 
 import './Settings.css';
 import { isCordova } from '../../cordova-util';
+import { useJoyrideStyles } from '../UI/Joyride/joyrideStyles';
 
-SwiperCore.use([Navigation, Pagination, Autoplay]);
+const SWIPER_MODULES = [Navigation, Pagination, Autoplay];
 
 const propTypes = {
   isSettingsTourEnabled: PropTypes.bool.isRequired,
   disableTour: PropTypes.func.isRequired,
   intl: intlShape.isRequired
-};
-
-const joyRideStyles = {
-  options: {
-    arrowColor: '#eee',
-    backgroundColor: '#eee',
-    primaryColor: '#aa00ff',
-    textColor: '#333',
-    width: 500,
-    zIndex: 10000
-  },
-  tooltipContent: {
-    padding: '5px 5px'
-  }
 };
 
 const imgFolderPath = '../../../images/tour/settingsTour/';
@@ -95,6 +82,11 @@ let settingsTourImages = {
 };
 
 function SettingsTour({ intl, disableTour, isSettingsTourEnabled }) {
+  const joyRideStyles = useJoyrideStyles({
+    tooltipContent: {
+      padding: '5px 5px'
+    }
+  });
   const [tooltipSwiperText, setTooltipSwiperText] = useState({
     title: '',
     description: ''
@@ -180,6 +172,7 @@ function SettingsTour({ intl, disableTour, isSettingsTourEnabled }) {
             {tooltipSwiperText.title}
           </h2>
           <Swiper
+            modules={SWIPER_MODULES}
             navigation={true}
             pagination={true}
             autoplay={{
@@ -187,10 +180,10 @@ function SettingsTour({ intl, disableTour, isSettingsTourEnabled }) {
               disableOnInteraction: true
             }}
             className="mySwiper"
-            onSlideChange={swiper => {
+            onSlideChange={(swiper) => {
               handleOnSlideChange('display', swiper.realIndex);
             }}
-            onInit={swiper => {
+            onInit={(swiper) => {
               handleOnSlideChange('display', swiper.realIndex);
             }}
           >
@@ -219,11 +212,12 @@ function SettingsTour({ intl, disableTour, isSettingsTourEnabled }) {
             {tooltipSwiperText.title}
           </h2>
           <Swiper
+            modules={SWIPER_MODULES}
             watchOverflow={true}
-            onSlideChange={swiper => {
+            onSlideChange={(swiper) => {
               handleOnSlideChange('scanning', swiper.realIndex);
             }}
-            onInit={swiper => {
+            onInit={(swiper) => {
               handleOnSlideChange('scanning', swiper.realIndex);
             }}
           >
@@ -255,6 +249,7 @@ function SettingsTour({ intl, disableTour, isSettingsTourEnabled }) {
             {tooltipSwiperText.title}
           </h2>
           <Swiper
+            modules={SWIPER_MODULES}
             navigation={true}
             pagination={true}
             autoplay={{
@@ -262,10 +257,10 @@ function SettingsTour({ intl, disableTour, isSettingsTourEnabled }) {
               disableOnInteraction: true
             }}
             className="mySwiper"
-            onSlideChange={swiper => {
+            onSlideChange={(swiper) => {
               handleOnSlideChange('navigation', swiper.realIndex);
             }}
-            onInit={swiper => {
+            onInit={(swiper) => {
               handleOnSlideChange('navigation', swiper.realIndex);
             }}
           >
@@ -306,7 +301,7 @@ function SettingsTour({ intl, disableTour, isSettingsTourEnabled }) {
   return (
     <div>
       <Joyride
-        callback={data => {
+        callback={(data) => {
           const { status } = data;
           if ([STATUS.FINISHED, STATUS.SKIPPED].includes(status)) {
             disableTour({ isSettingsTourEnabled: false });

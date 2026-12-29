@@ -1,10 +1,9 @@
-import React, { Fragment } from 'react';
+import React, { Fragment, useState } from 'react';
 import PropTypes from 'prop-types';
 import { injectIntl, intlShape } from 'react-intl';
 import classNames from 'classnames';
 import Switch from '@material-ui/core/Switch';
 import Button from '@material-ui/core/Button';
-import CircularProgress from '@material-ui/core/CircularProgress';
 import Checkbox from '@material-ui/core/Checkbox';
 import DeleteIcon from '@material-ui/icons/Delete';
 import DashboardIcon from '@material-ui/icons/Dashboard';
@@ -14,11 +13,17 @@ import AddBoxIcon from '@material-ui/icons/AddBox';
 import { MdContentCopy } from 'react-icons/md';
 import { MdContentPaste } from 'react-icons/md';
 
+import Dialog from '@material-ui/core/Dialog';
+import DialogActions from '@material-ui/core/DialogActions';
+import DialogContent from '@material-ui/core/DialogContent';
+import DialogTitle from '@material-ui/core/DialogTitle';
 import SelectedCounter from '../../UI/SelectedCounter';
 import IconButton from '../../UI/IconButton';
 import messages from './EditToolbar.messages';
 import './EditToolbar.css';
 import { FormControlLabel } from '@material-ui/core';
+import PremiumFeature from '../../PremiumFeature';
+import { resolveBoardName } from '../../../helpers';
 
 EditToolbar.propTypes = {
   /**
@@ -98,6 +103,21 @@ function EditToolbar({
   const isItemsSelected = !!selectedItemsCount;
   const isFixed = !!isFixedBoard;
 
+  const [openDeleteTilesDialog, setOpenDeleteTilesDialog] = useState(false);
+
+  const handleOpenDeleteTilesDialog = () => {
+    setOpenDeleteTilesDialog(true);
+  };
+
+  const handleCloseDeleteTilesDialog = () => {
+    setOpenDeleteTilesDialog(false);
+  };
+
+  const handleDeleteTilesAccepted = () => {
+    onDeleteClick();
+    handleCloseDeleteTilesDialog();
+  };
+
   return (
     <div
       className={classNames('EditToolbar', className, {
@@ -105,7 +125,9 @@ function EditToolbar({
       })}
     >
       {(isSaving || !isLoggedIn) && (
-        <span className="EditToolbar__BoardTitle">{board.name}</span>
+        <span className="EditToolbar__BoardTitle">
+          {resolveBoardName(board, intl)}
+        </span>
       )}
 
       {!isSaving && isLoggedIn && (
@@ -115,7 +137,7 @@ function EditToolbar({
           })}
           onClick={onBoardTitleClick}
         >
-          {board.name}
+          {resolveBoardName(board, intl)}
         </Button>
       )}
 
@@ -153,14 +175,6 @@ function EditToolbar({
             />
           </Fragment>
         )}
-
-        {isSaving && (
-          <CircularProgress
-            size={24}
-            className="EditToolbar__Spinner"
-            thickness={7}
-          />
-        )}
       </div>
       <div className="EditToolbar__group EditToolbar__group--end">
         {isSelecting && (
@@ -170,28 +184,54 @@ function EditToolbar({
               count={selectedItemsCount}
               className="EditToolbar__SelectedCounter"
             />
-
             <IconButton
               label={intl.formatMessage(messages.deleteTiles)}
               disabled={!isItemsSelected}
-              onClick={onDeleteClick}
+              onClick={handleOpenDeleteTilesDialog}
             >
               <DeleteIcon />
             </IconButton>
-            <IconButton
-              label={intl.formatMessage(messages.copyTiles)}
-              disabled={!isItemsSelected}
-              onClick={onCopyTiles}
+            <Dialog
+              open={openDeleteTilesDialog}
+              onClose={handleCloseDeleteTilesDialog}
             >
-              <MdContentCopy />
-            </IconButton>
-            <IconButton
-              label={intl.formatMessage(messages.pasteTiles)}
-              disabled={!copiedTiles.length}
-              onClick={onPasteTiles}
-            >
-              <MdContentPaste />
-            </IconButton>
+              <DialogTitle id="alert-dialog-title">
+                {intl.formatMessage(messages.deleteTileTitle)}
+              </DialogTitle>
+              <DialogContent>
+                {intl.formatMessage(messages.deleteTileDescription)}
+              </DialogContent>
+              <DialogActions>
+                <Button onClick={handleCloseDeleteTilesDialog} color="primary">
+                  {intl.formatMessage(messages.deleteTileCancel)}
+                </Button>
+                <Button
+                  onClick={handleDeleteTilesAccepted}
+                  variant="contained"
+                  color="primary"
+                  autoFocus
+                >
+                  {intl.formatMessage(messages.deleteTileOk)}
+                </Button>
+              </DialogActions>
+            </Dialog>
+
+            <PremiumFeature>
+              <IconButton
+                label={intl.formatMessage(messages.copyTiles)}
+                disabled={!isItemsSelected}
+                onClick={onCopyTiles}
+              >
+                <MdContentCopy />
+              </IconButton>
+              <IconButton
+                label={intl.formatMessage(messages.pasteTiles)}
+                disabled={!copiedTiles.length}
+                onClick={onPasteTiles}
+              >
+                <MdContentPaste />
+              </IconButton>
+            </PremiumFeature>
             <IconButton
               label={intl.formatMessage(messages.editTiles)}
               disabled={!isItemsSelected}

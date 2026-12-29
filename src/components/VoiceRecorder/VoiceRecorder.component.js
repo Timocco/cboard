@@ -7,7 +7,6 @@ import ClearIcon from '@material-ui/icons/Clear';
 import LinearProgress from '@material-ui/core/LinearProgress';
 
 import IconButton from '../UI/IconButton';
-import { isCordova, requestCvaPermissions } from '../../cordova-util';
 import messages from './VoiceRecorder.messages';
 import './VoiceRecorder.css';
 
@@ -32,57 +31,102 @@ class VoiceRecorder extends Component {
     isRecording: false,
     isPlaying: false
   };
-  componentDidMount() {
-    if (isCordova()) {
-      requestCvaPermissions();
+
+  _unmounted = false;
+  latestRequest = null;
+  mediaStream = null;
+  mediaRecorder = null;
+
+  stopStreamTracks = (stream) => {
+    try {
+      if (stream) {
+        stream.getTracks().forEach((track) => track.stop());
+      }
+    } catch (error) {
+      console.error('Error during stop recording', error);
+    }
+  };
+
+  componentWillUnmount() {
+    this._unmounted = true;
+
+    if (this.mediaRecorder) {
+      this.mediaRecorder.ondataavailable = null;
+      this.mediaRecorder.onstop = null;
+      if (this.state.isRecording) {
+        try {
+          this.mediaRecorder.stop();
+        } catch (error) {
+          console.error('Error during stop recording', error);
+        }
+      }
+      this.mediaRecorder = null;
+    }
+
+    if (this.mediaStream) {
+      this.stopStreamTracks(this.mediaStream);
+      this.mediaStream = null;
     }
   }
 
-  startRecording = () => {
-    navigator.mediaDevices
-      .getUserMedia({ audio: true })
-      .then(stream => {
-        this.mediaRecorder = new window.MediaRecorder(stream);
-        this.mediaRecorder.start();
-        this.setState({ isRecording: true });
-      })
-      .catch(function(err) {
-        console.log(err.message);
-      });
+  startRecording = async () => {
+    // Record can be pressed again before the microphone is ready. Only the
+    // newest request may record; any other releases the microphone.
+    const request = navigator.mediaDevices.getUserMedia({ audio: true });
+    this.latestRequest = request;
+    let stream;
+
+    try {
+      stream = await request;
+      if (this._unmounted || this.latestRequest !== request) {
+        this.stopStreamTracks(stream);
+        return;
+      }
+      this.mediaRecorder = new window.MediaRecorder(stream);
+      this.mediaRecorder.start();
+      this.mediaStream = stream;
+      this.setState({ isRecording: true });
+    } catch (err) {
+      console.log(err.message);
+      this.stopStreamTracks(stream);
+    }
   };
 
   stopRecording = () => {
-    this.mediaRecorder.stop();
+    if (!this.mediaRecorder) return;
 
-    this.mediaRecorder.ondataavailable = event => {
+    this.mediaRecorder.stop();
+    this.stopStreamTracks(this.mediaStream);
+    this.mediaStream = null;
+
+    this.mediaRecorder.ondataavailable = (event) => {
       this.chunks = event.data;
-      this.setState({ isRecording: false });
+      if (!this._unmounted) {
+        this.setState({ isRecording: false });
+      }
     };
 
     this.mediaRecorder.onstop = () => {
       const { onChange } = this.props;
-      let audio;
-
       const reader = new window.FileReader();
       reader.readAsDataURL(this.chunks);
-      const mediaReader = new window.FileReader();
-      mediaReader.readAsArrayBuffer(this.chunks);
 
       reader.onloadend = async () => {
-        audio = reader.result;
-        if (onChange) {
-          onChange(audio);
+        if (!this._unmounted && onChange) {
+          onChange(reader.result);
         }
       };
       this.chunks = '';
     };
   };
 
-  playAudio = src => {
+  playAudio = (src) => {
     const audio = new Audio();
     audio.src = src;
     audio.addEventListener('ended', () => {
-      this.setState({ isPlaying: false });
+      if (!this._unmounted) {
+        this.setState({ isPlaying: false });
+      }
     });
     audio.play();
   };

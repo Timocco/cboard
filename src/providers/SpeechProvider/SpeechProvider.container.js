@@ -8,8 +8,10 @@ import {
   getTtsEngines,
   getTtsDefaultEngine,
   updateLangSpeechStatus,
-  setTtsEngine
+  setTtsEngine,
+  setCurrentVoiceSource
 } from './SpeechProvider.actions';
+import { setLangs } from '../LanguageProvider/LanguageProvider.actions';
 import { isAndroid } from '../../cordova-util';
 
 export class SpeechProvider extends Component {
@@ -26,29 +28,46 @@ export class SpeechProvider extends Component {
       getTtsEngines,
       getTtsDefaultEngine,
       ttsEngine,
-      setTtsEngine
+      setTtsEngine,
+      setCurrentVoiceSource,
+      elevenLabsApiKey
     } = this.props;
 
+    if (elevenLabsApiKey) {
+      tts.initElevenLabsInstance(elevenLabsApiKey);
+    }
+
     if (tts.isSupported()) {
-      //if android we have to set the tts engine first
       if (isAndroid()) {
         getTtsEngines();
         getTtsDefaultEngine();
-      }
-      if (ttsEngine && ttsEngine.name) {
-        try {
-          await setTtsEngine(ttsEngine.name);
-        } catch (err) {
-          console.error(err.message);
+
+        const defaultEngine = tts.getTtsDefaultEngine();
+
+        if (
+          ttsEngine &&
+          ttsEngine.name &&
+          defaultEngine &&
+          defaultEngine.name &&
+          ttsEngine.name !== defaultEngine.name
+        ) {
+          try {
+            await setTtsEngine(ttsEngine.name);
+          } catch (err) {
+            console.error('Error setting TTS engine:', err.message);
+          }
         }
       }
       try {
         const voices = await getVoices();
         await updateLangSpeechStatus(voices);
       } catch (err) {
-        console.error(err.message);
+        console.error('Error getting voices:', err.message);
       }
+    } else if (this.props.setLangs) {
+      this.props.setLangs([], []);
     }
+    setCurrentVoiceSource();
   }
 
   render() {
@@ -58,8 +77,9 @@ export class SpeechProvider extends Component {
   }
 }
 
-const mapStateToProps = state => ({
-  ttsEngine: state.speech.ttsEngine
+const mapStateToProps = (state) => ({
+  ttsEngine: state.speech.ttsEngine,
+  elevenLabsApiKey: state.speech.elevenLabsApiKey
 });
 
 const mapDispatchToProps = {
@@ -67,10 +87,9 @@ const mapDispatchToProps = {
   getTtsEngines,
   getTtsDefaultEngine,
   setTtsEngine,
-  updateLangSpeechStatus
+  updateLangSpeechStatus,
+  setCurrentVoiceSource,
+  setLangs
 };
 
-export default connect(
-  mapStateToProps,
-  mapDispatchToProps
-)(SpeechProvider);
+export default connect(mapStateToProps, mapDispatchToProps)(SpeechProvider);

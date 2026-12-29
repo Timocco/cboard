@@ -1,71 +1,52 @@
 import React from 'react';
 import PropTypes from 'prop-types';
 import { connect } from 'react-redux';
-import { FormattedMessage, injectIntl, intlShape } from 'react-intl';
+import { FormattedMessage } from 'react-intl';
 import { v4 as uuidv4 } from 'uuid';
 import { login, logout } from '../Login/Login.actions';
 import messages from './JwtSsoLogin.messages';
 import { getUser } from '../../App/App.selectors';
 import './JwtSsoLogin.css';
 
-class JwtSsoLoginContainer extends React.Component {
+export class JwtSsoLoginContainer extends React.Component {
   static propTypes = {
-    intl: intlShape.isRequired,
     user: PropTypes.object,
-    login: PropTypes.func
+    login: PropTypes.func.isRequired,
+    logout: PropTypes.func.isRequired,
+    history: PropTypes.object.isRequired,
+    match: PropTypes.object.isRequired
   };
 
-  constructor(props) {
-    super(props);
-    const {
-      match: {
-        params: { token }
-      },
-      history
-    } = this.props;
-    this.token = token;
-    this.type = 'ssoLogin';
+  type = 'ssoLogin';
+  token = this.props.match.params.token;
+  state = { hasErrors: false };
 
-    if (this.hasErrors) {
-      setTimeout(() => {
-        history.replace('/');
-      }, 3000);
-    }
-  }
-
-  componentDidMount() {
-    if (this.props.user.email) {
-      this.props.logout();
-    }
-
-    this.props.login({ email: this.type, password: this.token }, this.type);
+  async componentDidMount() {
+    const { history, login, logout, user } = this.props;
     window.cboardSessionId = uuidv4();
-  }
-
-  componentDidUpdate() {
-    this.checkUser();
-  }
-
-  checkUser() {
-    const { history, user } = this.props;
-    if (user.email) {
+    if (user.email) await logout();
+    try {
+      await login({ email: this.type, password: this.token }, this.type);
       history.replace('/');
+    } catch (error) {
+      this.setState({ hasErrors: true });
+      setTimeout(() => history.replace('/'), 3000);
     }
   }
 
   render() {
     return (
       <div className="JwtSsoContainer">
-        {!this.hasErrors && <FormattedMessage {...messages.loading} />}
-        {this.hasErrors && <FormattedMessage {...messages.errorMessage} />}
+        <FormattedMessage
+          {...(this.state.hasErrors ? messages.errorMessage : messages.loading)}
+        />
       </div>
     );
   }
 }
 
-const mapStateToProps = state => ({
-  user: getUser(state),
-  logout: logout
+const mapStateToProps = (state) => ({
+  user: getUser(state)
 });
 
 const mapDispatchToProps = {
@@ -76,4 +57,4 @@ const mapDispatchToProps = {
 export default connect(
   mapStateToProps,
   mapDispatchToProps
-)(injectIntl(JwtSsoLoginContainer));
+)(JwtSsoLoginContainer);

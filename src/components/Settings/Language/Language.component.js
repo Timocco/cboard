@@ -110,9 +110,9 @@ class Language extends React.Component {
   componentDidMount() {
     let markdownPath = '';
     try {
-      markdownPath = require(`../../../translations/moreLanguages/${
-        this.props.language.lang
-      }.md`);
+      markdownPath = require(
+        `../../../translations/moreLanguages/${this.props.language.lang}.md`
+      );
     } catch (err) {
       markdownPath = require(`../../../translations/moreLanguages/en-US.md`);
     } finally {
@@ -127,10 +127,10 @@ class Language extends React.Component {
         req.send();
       } else {
         fetch(markdownPath)
-          .then(response => {
+          .then((response) => {
             return response.text();
           })
-          .then(text => {
+          .then((text) => {
             this.setState({ markdown: text });
           });
       }
@@ -204,7 +204,7 @@ class Language extends React.Component {
     const { avaliableAndDownloadablesLangs } = this.props.downloadablesLangs;
 
     const isDownloadable = avaliableAndDownloadablesLangs.filter(
-      downloadableLang => {
+      (downloadableLang) => {
         return downloadableLang.lang === lang;
       }
     )[0];
@@ -218,11 +218,11 @@ class Language extends React.Component {
           label="download"
           onClick={
             sameTts
-              ? event => onDownloadLocalVoiceClick(event, isDownloadable)
+              ? (event) => onDownloadLocalVoiceClick(event, isDownloadable)
               : isDownloadable.ttsAvailable
-              ? async event =>
-                  await langOnAvailableTtsClick(event, isDownloadable, true)
-              : event => onDownloadableLangClick(event, isDownloadable)
+                ? async (event) =>
+                    await langOnAvailableTtsClick(event, isDownloadable, true)
+                : (event) => onDownloadableLangClick(event, isDownloadable)
           }
         >
           {!sameTts && isDownloadable?.ttsAvailable
@@ -231,6 +231,41 @@ class Language extends React.Component {
         </Button>
       );
     return null;
+  }
+
+  getFormattedName(lang) {
+    const locale = lang.slice(0, 2).toLowerCase();
+    let name = <FormattedMessage {...messages[locale]} />;
+
+    //handle custom names
+    if (lang === 'sr-ME') {
+      name = <FormattedMessage {...messages['srme']} />;
+    }
+    return name;
+  }
+
+  getNativeName(lang) {
+    const { langs } = this.props;
+    const locale = lang.slice(0, 2).toLowerCase();
+    const showLangCode =
+      langs.filter((langCode) => langCode.slice(0, 2).toLowerCase() === locale)
+        .length > 1;
+    const langCode = showLangCode ? `(${lang})` : '';
+    let nativeName = `${ISO6391.getNativeName(locale)} ${langCode}`;
+
+    //handle custom native name
+    if (lang === 'sr-ME') {
+      nativeName = 'Crnogorski jezik';
+    } else if (lang === 'sr-SP') {
+      nativeName = `Српски језик ${langCode}`;
+    } else if (lang === 'sr-RS') {
+      nativeName = `Srpski jezik ${langCode}`;
+    } else if (lang === 'pt-TL') {
+      nativeName = `Tetum`;
+    } else if (lang === 'lo-LA') {
+      nativeName = `ລາວ ${langCode}`;
+    }
+    return nativeName;
   }
 
   render() {
@@ -257,26 +292,9 @@ class Language extends React.Component {
       avaliableAndDownloadablesLangs
     } = downloadablesLangs;
 
-    const ttsEnginesNames = ttsEngines.map(tts => tts.name);
+    const ttsEnginesNames = ttsEngines.map((tts) => tts.name);
 
     const langItems = langs.map((lang, index, array) => {
-      const locale = lang.slice(0, 2).toLowerCase();
-      const showLangCode =
-        langs.filter(langCode => langCode.slice(0, 2).toLowerCase() === locale)
-          .length > 1;
-      const langCode = showLangCode ? `(${lang})` : '';
-      let nativeName = `${ISO6391.getNativeName(locale)} ${langCode}`;
-      //handle custom native name
-      if (lang === 'sr-ME') {
-        nativeName = 'Crnogorski jezik';
-      } else if (lang === 'sr-SP') {
-        nativeName = `Српски језик ${langCode}`;
-      } else if (lang === 'sr-RS') {
-        nativeName = `Srpski jezik ${langCode}`;
-      } else if (lang === 'pt-TL') {
-        nativeName = `Tetum`;
-      }
-
       const isLocalLang = localLangs.includes(lang);
 
       return (
@@ -291,8 +309,8 @@ class Language extends React.Component {
         >
           <div className="Language__LangMenuItemText">
             <ListItemText
-              primary={nativeName}
-              secondary={<FormattedMessage {...messages[locale]} />}
+              primary={this.getNativeName(lang)}
+              secondary={this.getFormattedName(lang)}
             />
             {!isLocalLang && (
               <Chip label="online" size="small" color="secondary" />
@@ -311,7 +329,7 @@ class Language extends React.Component {
     });
 
     const downloadableLangItems = downloadablesLangsOnly?.map(
-      ({ lang, langCode, nativeName, marketId, ttsName }, index, array) => {
+      ({ lang, marketId, ttsName }, index, array) => {
         const availableTts = ttsEnginesNames.includes(ttsName);
         const sameTts = ttsEngine && ttsEngine.name === ttsName;
         return (
@@ -321,7 +339,7 @@ class Language extends React.Component {
             divider={index !== array.length - 1}
             onClick={
               availableTts
-                ? async event =>
+                ? async (event) =>
                     await langOnAvailableTtsClick(
                       event,
                       {
@@ -337,8 +355,8 @@ class Language extends React.Component {
           >
             <div className="Language__LangMenuItemText">
               <ListItemText
-                primary={nativeName ? nativeName : lang}
-                secondary={<FormattedMessage {...messages[langCode]} />}
+                primary={this.getNativeName(lang)}
+                secondary={this.getFormattedName(lang)}
                 className={'Language__LangListItemText'}
               />
               {(!availableTts || sameTts) && (
@@ -355,7 +373,7 @@ class Language extends React.Component {
                   variant="outlined"
                   color="primary"
                   label="find voice"
-                  onClick={async event =>
+                  onClick={async (event) =>
                     await langOnAvailableTtsClick(
                       event,
                       {
@@ -377,7 +395,7 @@ class Language extends React.Component {
                   variant="outlined"
                   color="primary"
                   label={<FormattedMessage {...messages.download} />}
-                  onClick={event =>
+                  onClick={(event) =>
                     sameTts
                       ? onDownloadLocalVoiceClick(event, {
                           marketId,
@@ -474,7 +492,23 @@ class Language extends React.Component {
                       </div>
                     </ListSubheader>
                   )}
-                  <List>{langItems}</List>
+                  {langItems.length > 0 ? (
+                    <List>{langItems}</List>
+                  ) : (
+                    <List>
+                      <ListItem>
+                        <ListItemText
+                          primary={
+                            <Typography color="textSecondary">
+                              <FormattedMessage
+                                {...messages.noVoicesAvailable}
+                              />
+                            </Typography>
+                          }
+                        />
+                      </ListItem>
+                    </List>
+                  )}
                   {downloadableLangItems.length > 0 && (
                     <>
                       <ListSubheader color="primary">
@@ -562,7 +596,7 @@ class Language extends React.Component {
   }
 }
 
-const mapStateToProps = state => ({
+const mapStateToProps = (state) => ({
   language: state.language
 });
 

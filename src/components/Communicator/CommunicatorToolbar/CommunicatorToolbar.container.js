@@ -1,19 +1,21 @@
 import React from 'react';
-import { withRouter } from 'react-router';
+import { withRouter } from 'react-router-dom';
 import { connect } from 'react-redux';
 import { injectIntl } from 'react-intl';
 import CommunicatorToolbar from './CommunicatorToolbar.component';
 import CommunicatorDialog from '../CommunicatorDialog';
-import { switchBoard, replaceBoard } from '../../Board/Board.actions';
+import {
+  switchBoard,
+  replaceBoard,
+  changeDefaultBoard
+} from '../../Board/Board.actions';
 import { showNotification } from '../../Notifications/Notifications.actions';
+import { getCommunicatorBoards } from '../../Board/Board.selectors';
 import {
   importCommunicator,
-  createCommunicator,
   deleteCommunicator,
-  changeCommunicator,
-  upsertCommunicator
+  pushCommunicator
 } from '../Communicator.actions';
-import API from '../../../api';
 
 class CommunicatorContainer extends React.Component {
   constructor(props) {
@@ -32,18 +34,19 @@ class CommunicatorContainer extends React.Component {
     this.setState({ openDialog: false });
   }
 
-  editCommunicatorTitle = async name => {
+  editCommunicatorTitle = async (name) => {
+    const { currentCommunicator, pushCommunicator } = this.props;
+
     const updatedCommunicatorData = {
-      ...this.props.currentCommunicator,
+      ...currentCommunicator,
       name
     };
 
-    const communicatorData = await API.updateCommunicator(
-      updatedCommunicatorData
-    );
-
-    this.props.upsertCommunicator(communicatorData);
-    this.props.changeCommunicator(communicatorData.id);
+    try {
+      await pushCommunicator(updatedCommunicatorData);
+    } catch (err) {
+      console.error('Error upserting communicator', err);
+    }
   };
 
   render() {
@@ -68,20 +71,18 @@ class CommunicatorContainer extends React.Component {
   }
 }
 
-const mapStateToProps = (
-  { board, communicator, app: { userData } },
+export const mapStateToProps = (
+  { board, communicator, app: { userData, displaySettings } },
   ownProps
 ) => {
   const activeCommunicatorId = communicator.activeCommunicatorId;
   const currentCommunicator = communicator.communicators.find(
-    communicator => communicator.id === activeCommunicatorId
+    (communicator) => communicator.id === activeCommunicatorId
   );
   const activeBoardId = board.activeBoardId;
-  const boards = board.boards.filter(board =>
-    board !== null &&
-    board.id !== null &&
-    currentCommunicator.boards.includes(board.id));
-  const currentBoard = boards.find(board => board.id === activeBoardId);
+  // Same list and order as the Quick access tray.
+  const boards = getCommunicatorBoards({ board, communicator });
+  const currentBoard = boards.find((board) => board.id === activeBoardId);
 
   return {
     communicators: communicator.communicators,
@@ -89,19 +90,19 @@ const mapStateToProps = (
     currentCommunicator,
     currentBoard,
     userData,
+    isDark: displaySettings.darkThemeActive,
     ...ownProps
   };
 };
 
 const mapDispatchToProps = {
   importCommunicator,
-  createCommunicator,
+  pushCommunicator,
   deleteCommunicator,
-  changeCommunicator,
-  upsertCommunicator,
   showNotification,
   switchBoard,
-  replaceBoard
+  replaceBoard,
+  changeDefaultBoard
 };
 
 export default connect(

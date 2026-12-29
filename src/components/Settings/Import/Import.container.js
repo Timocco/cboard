@@ -5,14 +5,16 @@ import { injectIntl, intlShape } from 'react-intl';
 import shortid from 'shortid';
 
 import { addBoards, changeBoard } from '../../Board/Board.actions';
+import { getVisibleBoards } from '../../Board/Board.selectors';
 import {
-  upsertCommunicator,
-  changeCommunicator
+  pushCommunicator,
+  verifyAndUpsertCommunicator
 } from '../../Communicator/Communicator.actions';
 import { switchBoard } from '../../Board/Board.actions';
 import { showNotification } from '../../Notifications/Notifications.actions';
 import Import from './Import.component';
 import API from '../../../api';
+import { isDataURL } from '../../../helpers';
 import messages from './Import.messages';
 
 export class ImportContainer extends PureComponent {
@@ -24,17 +26,17 @@ export class ImportContainer extends PureComponent {
 
   async updateLoadBoardsIds(boards, shouldUpdate = false) {
     const updatedBoards = await Promise.all(
-      boards.map(async board => {
+      boards.map(async (board) => {
         const boardsToBeLoaded = {};
         const tilesToBeReplaced = {};
         const tempBoards = this.props.boards
           .concat(boards)
-          .filter(b => b.prevId);
+          .filter((b) => b.prevId);
         let updated = false;
         board.tiles.forEach((tile, i) => {
           if (tile.loadBoard) {
             const boardToBeLoaded = tempBoards.find(
-              tb => tb.prevId && tb.prevId === tile.loadBoard
+              (tb) => tb.prevId && tb.prevId === tile.loadBoard
             );
             if (boardToBeLoaded) {
               tilesToBeReplaced[i] = tile;
@@ -44,7 +46,7 @@ export class ImportContainer extends PureComponent {
         });
 
         const tilesIndexes = Object.keys(tilesToBeReplaced);
-        tilesIndexes.forEach(i => {
+        tilesIndexes.forEach((i) => {
           const tile = board.tiles[i];
 
           if (boardsToBeLoaded[tile.loadBoard]) {
@@ -56,7 +58,13 @@ export class ImportContainer extends PureComponent {
 
         let boardToBeUpdated = board;
         if (shouldUpdate && updated) {
-          boardToBeUpdated = await API.updateBoard(boardToBeUpdated);
+          try {
+            const { board: sanitized } =
+              await API.uploadBoardLocalMedia(boardToBeUpdated);
+            boardToBeUpdated = await API.updateBoard(sanitized);
+          } catch (err) {
+            console.error(err.message);
+          }
         }
 
         return boardToBeUpdated;
@@ -66,15 +74,22 @@ export class ImportContainer extends PureComponent {
     return updatedBoards;
   }
 
-  async syncBoardsWithAPI(boards) {
+  async syncBoardsWithAPI(boards, extension) {
     const { userData } = this.props;
+
+    // OpenBoard already tried each image. Keep the whole linked set local
+    // for normal sync if any upload failed, avoiding per-tile retries.
+    const deferSync =
+      userData.email &&
+      ['obz', 'zip', 'obf'].includes(extension) &&
+      boards.some((board) => board.tiles.some((tile) => isDataURL(tile.image)));
 
     let boardsResponse = boards;
     if (userData.email) {
       const { email, name: author } = userData;
 
       boardsResponse = await Promise.all(
-        boards.map(async board => {
+        boards.map(async (board) => {
           const boardToCreate = {
             ...board,
             email,
@@ -82,7 +97,8 @@ export class ImportContainer extends PureComponent {
             isPublic: false,
             locale: this.props.intl.locale
           };
-          //board validate
+          if (deferSync) return this.prepareLocalBoard(boardToCreate);
+
           if (typeof boardToCreate.id !== 'undefined') {
             delete boardToCreate.id;
           }
@@ -90,57 +106,72 @@ export class ImportContainer extends PureComponent {
             boardToCreate.name = 'unknow';
           }
           try {
-            const response = await API.createBoard(boardToCreate);
+            const { board: sanitized } =
+              await API.uploadBoardLocalMedia(boardToCreate);
+            const response = await API.createBoard(sanitized);
             if (board.id) {
               response.prevId = board.id;
             }
             return response;
           } catch (err) {
-            console.log(err.message);
-            return board
+            console.error(err.message);
+            const localBoard = this.prepareLocalBoard(boardToCreate);
+            if (board.id) {
+              localBoard.prevId = board.id;
+            }
+            return localBoard;
           }
         })
       );
     } else {
-      boardsResponse.forEach(board => {
-        if (board.id) {
-          board.prevId = board.id;
-        }
-        board.id = shortid.generate();
-      });
+      boardsResponse = boardsResponse.map((board) =>
+        this.prepareLocalBoard(board)
+      );
     }
 
     boardsResponse = await this.updateLoadBoardsIds(
       boardsResponse,
-      userData.email
+      userData.email && !deferSync
     );
 
     this.props.addBoards(boardsResponse);
-    await this.addBoardsToCommunicator(boardsResponse);
+    await this.addBoardsToCommunicator(boardsResponse, deferSync);
     this.props.switchBoard(boardsResponse[0].id);
   }
 
-  async addBoardsToCommunicator(boards) {
-    const { userData, currentCommunicator } = this.props;
+  prepareLocalBoard(board) {
+    const boardWithNewId = { ...board };
+    if (boardWithNewId.id) {
+      boardWithNewId.prevId = boardWithNewId.id;
+    }
+    boardWithNewId.id = shortid.generate();
+    return boardWithNewId;
+  }
+
+  async addBoardsToCommunicator(boards, deferSync) {
+    const {
+      currentCommunicator,
+      pushCommunicator,
+      verifyAndUpsertCommunicator
+    } = this.props;
 
     const communicatorBoards = new Set(
-      currentCommunicator.boards.concat(boards.map(b => b.id))
+      currentCommunicator.boards.concat(boards.map((b) => b.id))
     );
-    let communicatorModified = {
+    const communicatorModified = {
       ...currentCommunicator,
       boards: Array.from(communicatorBoards)
     };
 
-    if (userData && userData.authToken && userData.authToken.length) {
-      try {
-        communicatorModified = await API.updateCommunicator(communicatorModified);
-      } catch (err) {
-        console.log(err.message);
+    try {
+      if (deferSync) {
+        verifyAndUpsertCommunicator(communicatorModified);
+      } else {
+        await pushCommunicator(communicatorModified);
       }
+    } catch (err) {
+      console.error('Error upserting communicator', err);
     }
-
-    this.props.upsertCommunicator(communicatorModified);
-    this.props.changeCommunicator(communicatorModified.id);
   }
 
   async handleImportClick(e, doneCallback) {
@@ -150,11 +181,10 @@ export class ImportContainer extends PureComponent {
     if (window.File && window.FileReader && window.FileList && window.Blob) {
       if (e.target.files.length > 0) {
         const file = e.target.files[0];
-        const ext = file.name.match(/\.([^.]+)$/)[1];
+        const ext = file.name.match(/\.([^.]+)$/)?.[1].toLowerCase();
         const importConstants = await import('./Import.constants');
 
-        const importCallback =
-          importConstants.IMPORT_CONFIG_BY_EXTENSION[ext.toLowerCase()];
+        const importCallback = importConstants.IMPORT_CONFIG_BY_EXTENSION[ext];
         if (importCallback) {
           // TODO. Json format validation
           try {
@@ -166,7 +196,7 @@ export class ImportContainer extends PureComponent {
             if (jsonFile.length) {
               const importHelpers = await import('./Import.helpers');
               await importHelpers.requestQuota(jsonFile);
-              await this.syncBoardsWithAPI(jsonFile);
+              await this.syncBoardsWithAPI(jsonFile, ext);
               showNotification(
                 intl.formatMessage(messages.success, {
                   boards: jsonFile.length
@@ -209,16 +239,16 @@ export class ImportContainer extends PureComponent {
   }
 }
 
-const mapStateToProps = ({ board, communicator, app }) => {
+export const mapStateToProps = ({ board, communicator, app }) => {
   const activeCommunicatorId = communicator.activeCommunicatorId;
   const currentCommunicator = communicator.communicators.find(
-    communicator => communicator.id === activeCommunicatorId
+    (communicator) => communicator.id === activeCommunicatorId
   );
 
   const { userData } = app;
 
   return {
-    boards: board.boards,
+    boards: getVisibleBoards({ board }),
     currentCommunicator,
     communicators: communicator.communicators,
     userData
@@ -229,9 +259,9 @@ const mapDispatchToProps = {
   addBoards,
   changeBoard,
   switchBoard,
-  upsertCommunicator,
-  changeCommunicator,
-  showNotification
+  showNotification,
+  pushCommunicator,
+  verifyAndUpsertCommunicator
 };
 
 export default connect(

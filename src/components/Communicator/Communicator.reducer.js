@@ -7,8 +7,9 @@ import {
   DELETE_COMMUNICATOR,
   CHANGE_COMMUNICATOR,
   ADD_BOARD_COMMUNICATOR,
-  DELETE_BOARD_COMMUNICATOR,
   REPLACE_BOARD_COMMUNICATOR,
+  ADD_DEFAULT_BOARD_INCLUDED,
+  UPDATE_DEFAULT_BOARDS_INCLUDED,
   CREATE_API_COMMUNICATOR_SUCCESS,
   CREATE_API_COMMUNICATOR_FAILURE,
   CREATE_API_COMMUNICATOR_STARTED,
@@ -17,34 +18,52 @@ import {
   UPDATE_API_COMMUNICATOR_STARTED,
   GET_API_MY_COMMUNICATORS_SUCCESS,
   GET_API_MY_COMMUNICATORS_FAILURE,
-  GET_API_MY_COMMUNICATORS_STARTED
+  GET_API_MY_COMMUNICATORS_STARTED,
+  SYNC_COMMUNICATORS
 } from './Communicator.constants';
 import { LOGIN_SUCCESS, LOGOUT } from '../Account/Login/Login.constants';
+import moment from 'moment';
+import { deepCopy } from '../../helpers';
 
-const defaultCommunicatorID = 'cboard_default';
+export const defaultCommunicatorID = 'cboard_default';
 const initialState = {
-  communicators: defaultCommunicators,
+  communicators: deepCopy(defaultCommunicators),
   activeCommunicatorId: defaultCommunicatorID
 };
 
+// Some cases below mutate state in place, and handleApiUpdates in
+// Board.container.js relies on it: after a folder is added, it reads the
+// communicator from props that haven't updated yet. Fix that caller before
+// making this reducer immutable, or the new folder can be dropped from the
+// user's communicator. The current tests don't catch it.
 function communicatorReducer(state = initialState, action) {
   const activeCommunicator = state.communicators.find(
-    communicator => communicator.id === state.activeCommunicatorId
+    (communicator) => communicator.id === state.activeCommunicatorId
   );
   switch (action.type) {
-    case LOGIN_SUCCESS:
+    case LOGIN_SUCCESS: {
       const userCommunicators = action.payload.communicators || [];
       const activeCommunicatorId = userCommunicators.length
         ? userCommunicators[userCommunicators.length - 1].id
         : state.activeCommunicatorId;
+      const remoteIds = new Set(userCommunicators.map((c) => c.id));
+      const base = (
+        action.payload.discardLocalChanges
+          ? deepCopy(defaultCommunicators)
+          : state.communicators
+      ).filter((c) => !remoteIds.has(c.id));
       return {
         ...state,
         activeCommunicatorId,
-        communicators: state.communicators.concat(userCommunicators)
+        communicators: base.concat(userCommunicators)
       };
+    }
 
     case LOGOUT:
-      return initialState;
+      return {
+        ...initialState,
+        communicators: deepCopy(defaultCommunicators)
+      };
 
     case IMPORT_COMMUNICATOR:
       return {
@@ -53,19 +72,27 @@ function communicatorReducer(state = initialState, action) {
       };
 
     case CREATE_COMMUNICATOR:
+      const newCommunicator = {
+        ...action.payload,
+        lastEdited: moment().format()
+      };
       return {
         ...state,
-        communicators: state.communicators.concat(action.payload)
+        communicators: state.communicators.concat(newCommunicator)
       };
 
     case EDIT_COMMUNICATOR:
       const communicatorIndex = state.communicators.findIndex(
-        c => c.id === action.payload.id
+        (c) => c.id === action.payload.id
       );
       let newState = { ...state };
 
       if (communicatorIndex >= 0) {
-        newState.communicators[communicatorIndex] = action.payload;
+        const updatedCommunicator = {
+          ...action.payload,
+          lastEdited: moment().format()
+        };
+        newState.communicators[communicatorIndex] = updatedCommunicator;
       }
 
       return newState;
@@ -94,27 +121,11 @@ function communicatorReducer(state = initialState, action) {
         if (index !== -1) {
           const updatedCommunicators = [...state.communicators];
           updatedCommunicators[index].boards.push(action.boardId);
+          updatedCommunicators[index].lastEdited = moment().format();
           return {
             ...state,
             communicators: updatedCommunicators
           };
-        }
-      }
-      return { ...state };
-
-    case DELETE_BOARD_COMMUNICATOR:
-      if (activeCommunicator) {
-        const index = state.communicators.indexOf(activeCommunicator);
-        if (index !== -1) {
-          const dupdatedCommunicators = [...state.communicators];
-          const bindex = activeCommunicator.boards.indexOf(action.boardId);
-          if (bindex !== -1) {
-            dupdatedCommunicators[index].boards.splice(bindex, 1);
-            return {
-              ...state,
-              communicators: dupdatedCommunicators
-            };
-          }
         }
       }
       return { ...state };
@@ -133,6 +144,7 @@ function communicatorReducer(state = initialState, action) {
               1,
               action.nextBoardId
             );
+            updatedCommunicators[index].lastEdited = moment().format();
             return {
               ...state,
               communicators: updatedCommunicators
@@ -142,8 +154,58 @@ function communicatorReducer(state = initialState, action) {
       }
       return { ...state };
 
+    case ADD_DEFAULT_BOARD_INCLUDED:
+      if (activeCommunicator) {
+        const index = state.communicators.indexOf(activeCommunicator);
+        if (index !== -1) {
+          const BOARD_ALREADY_INCLUDED_DATA = {
+            nameOnJSON: 'advanced',
+            homeBoard: 'root'
+          };
+
+          const hasValidDefaultBoardsIncluded =
+            !!activeCommunicator.defaultBoardsIncluded?.length;
+
+          const defaultBoardsIncluded = hasValidDefaultBoardsIncluded
+            ? [
+                ...activeCommunicator.defaultBoardsIncluded,
+                action.defaultBoardData
+              ]
+            : [BOARD_ALREADY_INCLUDED_DATA, action.defaultBoardData];
+
+          const updatedCommunicators = [...state.communicators];
+          updatedCommunicators[index].defaultBoardsIncluded =
+            defaultBoardsIncluded;
+          updatedCommunicators[index].lastEdited = moment().format();
+
+          return {
+            ...state,
+            communicators: updatedCommunicators
+          };
+        }
+      }
+      return { ...state };
+
+    case UPDATE_DEFAULT_BOARDS_INCLUDED:
+      if (activeCommunicator) {
+        const index = state.communicators.indexOf(activeCommunicator);
+        if (index !== -1) {
+          const updatedCommunicators = [...state.communicators];
+          updatedCommunicators[index].defaultBoardsIncluded =
+            action.defaultBoardsIncluded;
+          updatedCommunicators[index].lastEdited = moment().format();
+
+          return {
+            ...state,
+            communicators: updatedCommunicators
+          };
+        }
+      }
+      return { ...state };
+
     case CREATE_API_COMMUNICATOR_SUCCESS:
-      // need to check if it was the active communicator as well
+      // need to check if it was the active communicator as well.
+
       return {
         ...state,
         isFetching: false,
@@ -151,9 +213,15 @@ function communicatorReducer(state = initialState, action) {
           state.activeCommunicatorId === action.communicatorId
             ? action.communicator.id
             : state.activeCommunicatorId,
-        communicators: state.communicators.map(communicator =>
+        communicators: state.communicators.map((communicator) =>
           communicator.id === action.communicatorId
-            ? { ...communicator, id: action.communicator.id }
+            ? {
+                ...communicator,
+                id: action.communicator.id,
+                email: action.communicator.email,
+                author: action.communicator.author,
+                lastEdited: action.communicator.lastEdited
+              }
             : communicator
         )
       };
@@ -170,7 +238,15 @@ function communicatorReducer(state = initialState, action) {
     case UPDATE_API_COMMUNICATOR_SUCCESS:
       return {
         ...state,
-        isFetching: false
+        isFetching: false,
+        communicators: state.communicators.map((communicator) =>
+          communicator.id === action.communicator.id
+            ? {
+                ...communicator,
+                lastEdited: action.communicator.lastEdited
+              }
+            : communicator
+        )
       };
     case UPDATE_API_COMMUNICATOR_FAILURE:
       return {
@@ -183,25 +259,9 @@ function communicatorReducer(state = initialState, action) {
         isFetching: true
       };
     case GET_API_MY_COMMUNICATORS_SUCCESS:
-      let flag = false;
-      const myCommunicators = [...state.communicators];
-      for (let i = 0; i < action.communicators.data.length; i++) {
-        for (let j = 0; j < myCommunicators.length; j++) {
-          if (myCommunicators[j].id === action.communicators.data[i].id) {
-            myCommunicators[j].boards = action.communicators.data[i].boards;
-            flag = true;
-            break;
-          }
-        }
-        if (!flag) {
-          myCommunicators.push(action.communicators.data[i]);
-          flag = false;
-        }
-      }
       return {
         ...state,
-        isFetching: false,
-        communicators: myCommunicators
+        isFetching: false
       };
     case GET_API_MY_COMMUNICATORS_FAILURE:
       return {
@@ -212,6 +272,12 @@ function communicatorReducer(state = initialState, action) {
       return {
         ...state,
         isFetching: true
+      };
+    case SYNC_COMMUNICATORS:
+      return {
+        ...state,
+        communicators: action.communicators,
+        activeCommunicatorId: action.activeCommunicatorId
       };
     default:
       return state;

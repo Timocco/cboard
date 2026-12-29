@@ -1,42 +1,57 @@
 import React from 'react';
-import { shallow, mount } from 'enzyme';
-import { shallowMatchSnapshot } from '../../../common/test_utils';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { IntlProvider, injectIntl } from 'react-intl';
+
 import { Login } from './Login.component';
 
-jest.mock('./Login.messages', () => {
-  return {
-    login: {
-      id: 'cboard.components.Login.login',
-      defaultMessage: 'Login'
-    },
-    email: {
-      id: 'cboard.components.Login.email',
-      defaultMessage: 'Email'
-    },
-    password: {
-      id: 'cboard.components.Login.password',
-      defaultMessage: 'Password'
-    },
-    cancel: {
-      id: 'cboard.components.Login.cancel',
-      defaultMessage: 'Cancel'
-    }
-  };
-});
+// The form's TextFields render no id, so their labels name no input.
+const field = (name) => document.querySelector(`[name="${name}"]`);
 
-const mockLoginfn = jest.fn();
-const props = {
-  isDialogOpen: false,
-  onClose: jest.fn(),
-  intl: {
-    formatMessage: msg => msg
-  },
-  onResetPasswordClick: jest.fn()
-};
+const LoginWithIntl = injectIntl(Login);
 
-describe('Login tests', () => {
-  test('default renderer', () => {
-    const wrapper = shallow(<Login {...props} />);
-    expect(wrapper).toMatchSnapshot();
+function renderLogin(props) {
+  render(
+    <IntlProvider locale="en">
+      <LoginWithIntl
+        isDialogOpen
+        onClose={rs.fn()}
+        onResetPasswordClick={rs.fn()}
+        login={rs.fn()}
+        {...props}
+      />
+    </IntlProvider>
+  );
+}
+
+describe('Login', () => {
+  it('logs in with the email and password entered', async () => {
+    const user = userEvent.setup();
+    const login = rs.fn();
+    renderLogin({ login });
+
+    await user.type(field('email'), 'ada@cboard.io');
+    await user.type(field('password'), 'secret');
+    await user.click(screen.getByRole('button', { name: 'Login' }));
+
+    expect(login).toHaveBeenCalledWith({
+      email: 'ada@cboard.io',
+      password: 'secret'
+    });
+  });
+
+  it('shows why the login failed', async () => {
+    const user = userEvent.setup();
+    const login = rs
+      .fn()
+      .mockRejectedValue({ success: false, message: 'Wrong password' });
+    renderLogin({ login });
+
+    await user.type(field('email'), 'ada@cboard.io');
+    await user.type(field('password'), 'wrong');
+    await user.click(screen.getByRole('button', { name: 'Login' }));
+
+    expect(await screen.findByText('Wrong password')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Login' })).toBeEnabled();
   });
 });

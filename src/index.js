@@ -2,34 +2,31 @@ import React from 'react';
 import ReactDOM from 'react-dom';
 import 'fontsource-roboto';
 import { Provider } from 'react-redux';
-import { BrowserRouter, HashRouter, Route } from 'react-router-dom';
+import { Router, Route } from 'react-router-dom';
 import { TouchBackend } from 'react-dnd-touch-backend';
 import { DndProvider } from 'react-dnd';
 import { PersistGate } from 'redux-persist/es/integration/react';
 
 import App from './components/App';
-import { isCordova, onCordovaReady, initCordovaPlugins } from './cordova-util';
+import ErrorBoundary from './components/ErrorBoundary';
+import {
+  isCordova,
+  onCordovaReady,
+  initCordovaPlugins,
+  initDeepLinking
+} from './cordova-util';
+import history from './history';
 import './index.css';
-import './polyfills';
-import './env';
 import LanguageProvider from './providers/LanguageProvider';
 import SpeechProvider from './providers/SpeechProvider';
 import ThemeProvider from './providers/ThemeProvider';
 import configureStore, { getStore } from './store';
-import { ApplicationInsights } from '@microsoft/applicationinsights-web';
-import { AZURE_INST_KEY } from './constants';
+import SubscriptionProvider from './providers/SubscriptionProvider';
+import { TenantGate } from './components/Account/SsoLogin';
+import { takeRealmFromPath } from './tenant';
+import { initializeAppInsights } from './appInsights';
 
-if (AZURE_INST_KEY) {
-  const appInsights = new ApplicationInsights({
-    config: {
-      instrumentationKey: AZURE_INST_KEY,
-      enableAutoRouteTracking: true,
-      loggingLevelTelemetry: 2
-    }
-  });
-  appInsights.loadAppInsights();
-  appInsights.trackPageView(); // Manually call trackPageView to establish the current user/session/pageview
-}
+initializeAppInsights();
 const { persistor } = configureStore();
 const store = getStore();
 const dndOptions = {
@@ -38,29 +35,40 @@ const dndOptions = {
   enableKeyboardEvents: true
 };
 
-// When running in Cordova, must use the HashRouter
-const PlatformRouter = isCordova() ? HashRouter : BrowserRouter;
+takeRealmFromPath(history);
 
 const renderApp = () => {
   if (isCordova()) {
     initCordovaPlugins();
+    initDeepLinking(history);
   }
   ReactDOM.render(
-    <Provider store={store}>
-      <PersistGate persistor={persistor}>
-        <SpeechProvider>
-          <LanguageProvider>
-            <ThemeProvider>
-              <PlatformRouter>
-                <DndProvider backend={TouchBackend} options={dndOptions}>
-                  <Route path="/" component={App} />
-                </DndProvider>
-              </PlatformRouter>
-            </ThemeProvider>
-          </LanguageProvider>
-        </SpeechProvider>
-      </PersistGate>
-    </Provider>,
+    <ErrorBoundary>
+      <Provider store={store}>
+        <PersistGate persistor={persistor}>
+          <SpeechProvider>
+            <LanguageProvider>
+              <ThemeProvider>
+                <SubscriptionProvider>
+                  <Router history={history}>
+                    <DndProvider backend={TouchBackend} options={dndOptions}>
+                      <Route
+                        path="/"
+                        render={(props) => (
+                          <TenantGate location={props.location}>
+                            <App {...props} />
+                          </TenantGate>
+                        )}
+                      />
+                    </DndProvider>
+                  </Router>
+                </SubscriptionProvider>
+              </ThemeProvider>
+            </LanguageProvider>
+          </SpeechProvider>
+        </PersistGate>
+      </Provider>
+    </ErrorBoundary>,
     document.getElementById('root')
   );
 };

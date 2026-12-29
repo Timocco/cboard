@@ -1,40 +1,40 @@
 import React from 'react';
-import { shallowMatchSnapshot } from '../../../common/test_utils';
-import { mount, shallow } from 'enzyme';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { IntlProvider } from 'react-intl';
+import { readAndCompressImage } from 'browser-image-resizer';
+
 import InputImage from './InputImage.component';
 
-jest.mock('browser-image-resizer');
-jest.mock('../../../api/api');
+// jsdom has no canvas to resize with.
+rs.mock('browser-image-resizer', () => ({ readAndCompressImage: rs.fn() }));
 
-jest.mock('./InputImage.messages', () => {
-  return {
-    uploadImage: {
-      id: 'cboard.components.InputImage.uploadImage',
-      defaultMessage: 'Upload image'
-    }
-  };
-});
-
-describe('InputImage tests', () => {
-  test('default render ', () => {
-    const onChange = jest.fn();
-    const wrapper = mount(<InputImage disabled={false} onChange={onChange} />);
-    expect(wrapper).toMatchSnapshot();
-  });
-  test('on buttton click', () => {
-    const onChange = jest.fn();
-    const event = {
-      target: {
-        files: [new File(['foo'], 'foo.txt')]
-      }
-    };
-    const wrapper = mount(
-      <InputImage
-        user={{ email: 'test' }}
-        disabled={false}
-        onChange={onChange}
-      />
+describe('InputImage', () => {
+  it('hands the resized image and its name to onChange', async () => {
+    const user = userEvent.setup();
+    const onChange = rs.fn();
+    const setIsLoadingImage = rs.fn();
+    readAndCompressImage
+      .mockResolvedValueOnce('small image')
+      .mockResolvedValueOnce('large image');
+    render(
+      <IntlProvider locale="en">
+        <InputImage onChange={onChange} setIsLoadingImage={setIsLoadingImage} />
+      </IntlProvider>
     );
-    wrapper.find('input').prop('onChange')(event);
+
+    await user.upload(
+      screen.getByLabelText('Upload image'),
+      new File(['photo'], 'photo.png', { type: 'image/png' })
+    );
+
+    await waitFor(() =>
+      expect(setIsLoadingImage.mock.calls).toEqual([[true], [false]])
+    );
+    expect(onChange).toHaveBeenCalledWith(
+      'small image',
+      'photo.png',
+      'large image'
+    );
   });
 });

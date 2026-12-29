@@ -1,13 +1,16 @@
-import React from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import PropTypes from 'prop-types';
 import classNames from 'classnames';
-import { isCordova } from '../../../cordova-util';
+import { isPackagedApp } from '../../../cordova-util';
 import OutlinedInput from '@material-ui/core/OutlinedInput';
 import messages from '../Board.messages';
 
 import { LABEL_POSITION_BELOW } from '../../Settings/Display/Display.constants';
 import './Symbol.css';
 import { Typography } from '@material-ui/core';
+import { getArasaacDB } from '../../../idb/arasaac/arasaacdb';
+import { getCachedImage } from '../../../idb/media/imageCache';
+import { storeRemoteImage } from '../../../idb/media/remoteImageLoader';
 
 const propTypes = {
   /**
@@ -21,21 +24,111 @@ const propTypes = {
   labelpos: PropTypes.string,
   type: PropTypes.string,
   onWrite: PropTypes.func,
-  intl: PropTypes.object
+  intl: PropTypes.object,
+  /**
+   * Keep a remote image on-device so it still renders offline. Opt-in, and only for
+   * images already committed to a board: anywhere a user merely browses images
+   * (search results, tile editor previews) every image passed through would be
+   * stored forever. A tile saved in the editor is cached once the board renders it.
+   */
+  cacheRemoteImage: PropTypes.bool
 };
 
-function Symbol(props) {
-  const { className, label, labelpos, type, onWrite, intl, ...other } = props;
+function formatSrc(src) {
+  return isPackagedApp() && src?.startsWith('/') ? `.${src}` : src;
+}
 
-  // Cordova path cannot be absolute
-  const image =
-    isCordova() && props.image && props.image.search('/') === 0
-      ? `.${props.image}`
-      : props.image;
+const isRemote = (src) => /^https?:\/\//.test(src ?? '');
+
+async function getStoredImage(image, keyPath) {
+  if (keyPath) {
+    try {
+      const media = await getArasaacDB().getImageById(keyPath);
+      if (media) return media;
+    } catch (error) {
+      console.error('Failed to fetch Arasaac image from Indexed DB:', error);
+    }
+  }
+
+  return isRemote(image) ? getCachedImage(image) : undefined;
+}
+
+function SymbolImage({ image, keyPath, cacheRemoteImage }) {
+  const remoteSrc = image ? formatSrc(image) : '';
+  const [src, setSrc] = useState(remoteSrc);
+  const [loaded, setLoaded] = useState(false);
+  const blobUrl = useRef(null);
+  const mounted = useRef(true);
+  const hideUntilLoaded = useRef(isRemote(image) && !navigator.onLine).current;
+
+  useEffect(
+    () => () => {
+      mounted.current = false;
+      if (blobUrl.current) URL.revokeObjectURL(blobUrl.current);
+    },
+    []
+  );
+
+  const showStoredImage = useCallback(async () => {
+    if (blobUrl.current) return;
+
+    const media = await getStoredImage(image, keyPath);
+
+    if (!media || blobUrl.current || !mounted.current) return;
+
+    blobUrl.current = URL.createObjectURL(
+      new Blob([media.data], { type: media.type })
+    );
+    setSrc(blobUrl.current);
+  }, [image, keyPath]);
+
+  useEffect(() => {
+    if (!src) showStoredImage();
+  }, [src, showStoredImage]);
+
+  const handleLoad = () => {
+    if (hideUntilLoaded && !loaded) setLoaded(true);
+    if (blobUrl.current || !cacheRemoteImage || !isRemote(image)) return;
+    storeRemoteImage(image);
+  };
+
+  const handleError = () => setSrc('');
+
+  if (!src) return null;
+
+  return (
+    <img
+      className="Symbol__image"
+      src={src}
+      alt=""
+      style={
+        hideUntilLoaded && !loaded && src === remoteSrc
+          ? { visibility: 'hidden' }
+          : undefined
+      }
+      onError={handleError}
+      onLoad={handleLoad}
+    />
+  );
+}
+
+function Symbol(props) {
+  const {
+    className,
+    label,
+    labelpos,
+    keyPath,
+    type,
+    onWrite,
+    intl,
+    image,
+    cacheRemoteImage,
+    ...other
+  } = props;
 
   const symbolClassName = classNames('Symbol', className);
 
-  const handleKeyPress = event => {
+  const handleKeyPress = (event) => {
     if (event.key === 'Enter') {
       event.preventDefault(); //prevent new line in next textArea
       return;
@@ -70,11 +163,16 @@ function Symbol(props) {
         props.labelpos !== 'Hidden' && (
           <Typography className="Symbol__label">{label}</Typography>
         )}
-      {image && (
-        <div className="Symbol__image-container">
-          <img className="Symbol__image" src={image} alt="" />
-        </div>
-      )}
+
+      <div className="Symbol__image-container">
+        <SymbolImage
+          key={image || keyPath}
+          image={image}
+          keyPath={keyPath}
+          cacheRemoteImage={cacheRemoteImage}
+        />
+      </div>
+
       {props.type !== 'live' &&
         props.labelpos === 'Below' &&
         props.labelpos !== 'Hidden' && (

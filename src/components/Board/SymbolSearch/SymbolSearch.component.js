@@ -4,24 +4,33 @@ import { injectIntl, intlShape } from 'react-intl';
 import Autosuggest from 'react-autosuggest';
 import classNames from 'classnames';
 import isMobile from 'ismobilejs';
-import queryString from 'query-string';
 import debounce from 'lodash/debounce';
+import { IconButton, Tooltip } from '@material-ui/core';
+import BackspaceIcon from '@material-ui/icons/Backspace';
 
 import API from '../../../api';
+import {
+  searchCboardSymbols,
+  mapArasaacToCboardSkinTone
+} from '../../../api/cboard-symbols';
 import { ARASAAC_BASE_PATH_API } from '../../../constants';
+import { getArasaacDB } from '../../../idb/arasaac/arasaacdb';
 import FullScreenDialog from '../../UI/FullScreenDialog';
 import FilterBar from '../../UI/FilterBar';
 import Symbol from '../Symbol';
 import { LABEL_POSITION_BELOW } from '../../Settings/Display/Display.constants';
 import messages from './SymbolSearch.messages';
 import './SymbolSearch.css';
-import { IconButton, Tooltip } from '@material-ui/core';
-import BackspaceIcon from '@material-ui/icons/Backspace';
+import SymbolNotFound from './SymbolNotFound';
+import SymbolSearchTour from './SymbolSearchTour.component';
+import SkinToneSelect from '../../UI/ColorSelect/SkinToneSelect';
+import HairColorSelect from '../../UI/ColorSelect/HairColorSelect';
 
 const SymbolSets = {
   mulberry: '0',
   global: '1',
-  arasaac: '2'
+  arasaac: '2',
+  cboard: '3'
 };
 
 const symbolSetsOptions = [
@@ -39,8 +48,16 @@ const symbolSetsOptions = [
     id: SymbolSets.arasaac,
     text: 'ARASAAC',
     enabled: true
+  },
+  {
+    id: SymbolSets.cboard,
+    text: 'Cboard Symbols',
+    enabled: true
   }
 ];
+
+const defaultSkin = 'white';
+const defaultHair = 'brown';
 
 export class SymbolSearch extends PureComponent {
   static propTypes = {
@@ -54,17 +71,21 @@ export class SymbolSearch extends PureComponent {
 
   static defaultProps = {
     open: false,
-    maxSuggestions: 16
+    maxSuggestions: 16,
+    autoFill: ''
   };
 
   constructor(props) {
     super(props);
     this.state = {
       openMirror: false,
+      isFetchingArasaac: false,
+      isFetchingGlobalsymbols: false,
+      isFetchingCboardSymbols: false,
       value: '',
       suggestions: [],
-      skin: 'white',
-      hair: 'brown',
+      skin: defaultSkin,
+      hair: defaultHair,
       symbolSets: symbolSetsOptions
     };
 
@@ -89,8 +110,25 @@ export class SymbolSearch extends PureComponent {
     return null;
   }
 
+  get isSkinToneDisabled() {
+    const isArasaacEnabled = this.state.symbolSets.some(
+      (opt) => opt.id === SymbolSets.arasaac && opt.enabled
+    );
+    const isCboardEnabled = this.state.symbolSets.some(
+      (opt) => opt.id === SymbolSets.cboard && opt.enabled
+    );
+    return !isArasaacEnabled && !isCboardEnabled;
+  }
+
+  get isHairColorDisabled() {
+    const isArasaacEnabled = this.state.symbolSets.some(
+      (opt) => opt.id === SymbolSets.arasaac && opt.enabled
+    );
+    return !isArasaacEnabled;
+  }
+
   translateSymbols(symbols = []) {
-    return symbols.map(symbol => {
+    return symbols.map((symbol) => {
       const translatedId = this.props.intl
         .formatMessage({ id: symbol.id })
         .replace(/[\u0591-\u05C7]/g, '') // todo: not on every locale - strip hebrew niqqud
@@ -110,7 +148,7 @@ export class SymbolSearch extends PureComponent {
     const inputLength = inputValue.length;
     let count = 0;
 
-    return this.symbols.filter(symbol => {
+    return this.symbols.filter((symbol) => {
       if (count >= maxSuggestions) {
         return false;
       }
@@ -136,7 +174,7 @@ export class SymbolSearch extends PureComponent {
     });
   }
 
-  fetchArasaacSuggestions = async searchText => {
+  fetchArasaacSuggestions = async (searchText) => {
     const {
       intl: { locale }
     } = this.props;
@@ -145,39 +183,86 @@ export class SymbolSearch extends PureComponent {
       return [];
     }
     try {
-      const data = await API.arasaacPictogramsSearch(locale, searchText);
-      if (data.length) {
+      this.setState({
+        isFetchingArasaac: true
+      });
+      const arasaacDB = await getArasaacDB();
+      const imagesFromDB = await arasaacDB.getImagesByKeyword(
+        searchText.trim()
+      );
+      if (imagesFromDB.length) {
         const suggestions = [
           ...this.state.suggestions.filter(
-            suggestion => !suggestion.fromArasaac
+            (suggestion) => !suggestion.fromArasaac
           )
         ];
-        const arasaacSuggestions = data.map(
-          ({ _id: idPictogram, keywords: [keyword] }) => {
-            return {
-              id: keyword.keyword,
-              src: `${ARASAAC_BASE_PATH_API}pictograms/${idPictogram}?${queryString.stringify(
-                { skin, hair }
-              )}`,
-              translatedId: keyword.keyword,
-              fromArasaac: true
-            };
-          }
-        );
-        this.setState({ suggestions: [...suggestions, ...arasaacSuggestions] });
+        const arasaacSuggestions = imagesFromDB.map(({ src, label, id }) => {
+          return {
+            id,
+            src: `${ARASAAC_BASE_PATH_API}pictograms/${id}?${new URLSearchParams(
+              {
+                skin,
+                hair
+              }
+            )}`,
+            keyPath: id,
+            translatedId: label,
+            fromArasaac: true
+          };
+        });
+        this.setState({
+          suggestions: [...suggestions, ...arasaacSuggestions],
+          isFetchingArasaac: false
+        });
+      } else {
+        const data = await API.arasaacPictogramsSearch(locale, searchText);
+        if (data.length) {
+          const suggestions = [
+            ...this.state.suggestions.filter(
+              (suggestion) => !suggestion.fromArasaac
+            )
+          ];
+          const arasaacSuggestions = data.map(
+            ({ _id: idPictogram, keywords: [keyword] }) => {
+              return {
+                id: keyword.keyword,
+                src: `${ARASAAC_BASE_PATH_API}pictograms/${idPictogram}?${new URLSearchParams(
+                  {
+                    skin: this.state.skin,
+                    hair: this.state.hair
+                  }
+                )}`,
+                translatedId: keyword.keyword,
+                fromArasaac: true
+              };
+            }
+          );
+          this.setState({
+            suggestions: [...suggestions, ...arasaacSuggestions],
+            isFetchingArasaac: false
+          });
+        }
       }
+
       return [];
     } catch (err) {
       return [];
+    } finally {
+      this.setState({
+        isFetchingArasaac: false
+      });
     }
   };
 
-  fetchGlobalsymbolsSuggestions = async searchText => {
+  fetchGlobalsymbolsSuggestions = async (searchText) => {
     const {
       intl: { locale }
     } = this.props;
     try {
       let language = locale !== 'me' ? locale : 'cnr';
+      this.setState({
+        isFetchingGlobalsymbols: true
+      });
       const data = await API.globalsymbolsPictogramsSearch(
         language,
         searchText
@@ -185,25 +270,124 @@ export class SymbolSearch extends PureComponent {
       if (data.length) {
         const suggestions = [
           ...this.state.suggestions.filter(
-            suggestion => !suggestion.fromGlobalsymbols
+            (suggestion) => !suggestion.fromGlobalsymbols
           )
         ];
         let globalsymbolsSuggestions = [];
-        data.forEach(function(element) {
+        data.forEach(function (element) {
+          const fixEspecialCharacters = (text) => {
+            if (!text) return '';
+            const utf8String = text
+              .replace(/Ã¡/g, '\u00E1') // Replace á
+              .replace(/Ã©/g, '\u00E9') // Replace é
+              .replace(/Ã­/g, '\u00ED') // Replace í
+              .replace(/Ã³/g, '\u00F3') // Replace ó
+              .replace(/Ãº/g, '\u00FA') // Replace ú
+              .replace(/Ã±/g, '\u00F1') // Replace ñ
+              .replace(/Ã‘/g, '\u00D1') // Replace Ñ
+              .replace(/Ã€/g, '\u00C0') // Replace À
+              .replace(/Ãˆ/g, '\u00C8') // Replace È
+              .replace(/ÃŒ/g, '\u00CC') // Replace Ì
+              .replace(/Ã’/g, '\u00D2') // Replace Ò
+              .replace(/Ã™/g, '\u00D9') // Replace Ù
+              .replace(/Ã¤/g, '\u00E4') // Replace ä
+              .replace(/Ã«/g, '\u00EB') // Replace ë
+              .replace(/Ã¯/g, '\u00EF') // Replace ï
+              .replace(/Ã¶/g, '\u00F6') // Replace ö
+              .replace(/Ã¼/g, '\u00FC') // Replace ü
+              .replace(/Ã„/g, '\u00C4') // Replace Ä
+              .replace(/Ã‹/g, '\u00CB') // Replace Ë
+              .replace(/Ã�/g, '\u00CF') // Replace Ï
+              .replace(/Ã–/g, '\u00D6') // Replace Ö
+              .replace(/Ãœ/g, '\u00DC'); // Replace Ü
+
+            return utf8String;
+          };
+          const symbolText = fixEspecialCharacters(element.text);
           globalsymbolsSuggestions.push({
-            id: element.text,
+            id: symbolText,
             src: element.picto.image_url,
-            translatedId: element.text,
+            translatedId: symbolText,
             fromGlobalsymbols: true
           });
         });
         this.setState({
-          suggestions: [...suggestions, ...globalsymbolsSuggestions]
+          suggestions: [...suggestions, ...globalsymbolsSuggestions],
+          isFetchingGlobalsymbols: false
         });
       }
       return [];
     } catch (err) {
       return [];
+    } finally {
+      this.setState({
+        isFetchingGlobalsymbols: false
+      });
+    }
+  };
+
+  fetchCboardSymbolsSuggestions = async (searchText) => {
+    const {
+      intl: { locale }
+    } = this.props;
+    const { skin } = this.state;
+
+    if (!searchText) {
+      return [];
+    }
+
+    try {
+      this.setState({
+        isFetchingCboardSymbols: true
+      });
+
+      // Map ARASAAC skin tone to Cboard skin tone format
+      const cboardSkinTone = mapArasaacToCboardSkinTone(skin);
+
+      const data = await searchCboardSymbols(locale, searchText);
+
+      if (data.length) {
+        const suggestions = [
+          ...this.state.suggestions.filter(
+            (suggestion) => !suggestion.fromCboardSymbols
+          )
+        ];
+
+        const cboardSuggestions = data.map((pictogram) => {
+          // Select appropriate variant based on synced skin tone
+          const variant = pictogram.variants?.find(
+            (v) => v.skinTone === cboardSkinTone
+          );
+          const imageUrl = variant?.url || pictogram.url;
+
+          // Get localized concept for display
+          const languageCode = locale.slice(0, 2);
+          const translation = pictogram.translations?.[languageCode];
+          const label = translation?.concept || searchText;
+
+          return {
+            id: pictogram._id,
+            src: imageUrl,
+            keyPath: `cboard_${pictogram._id}`,
+            translatedId: label.toLowerCase(),
+            fromCboardSymbols: true
+          };
+        });
+
+        this.setState({
+          suggestions: [...suggestions, ...cboardSuggestions],
+          isFetchingCboardSymbols: false
+        });
+      }
+
+      return [];
+    } catch (err) {
+      console.error('Error fetching Cboard Symbols:', err);
+      return [];
+    } finally {
+      this.setState({
+        isFetchingCboardSymbols: false
+      });
     }
   };
 
@@ -217,6 +401,9 @@ export class SymbolSearch extends PureComponent {
     if (this.state.symbolSets[SymbolSets.arasaac].enabled) {
       this.fetchArasaacSuggestions(value);
     }
+    if (this.state.symbolSets[SymbolSets.cboard].enabled) {
+      this.fetchCboardSymbolsSuggestions(value);
+    }
     if (this.state.symbolSets[SymbolSets.mulberry].enabled) {
       this.setState({
         suggestions: this.getMulberrySuggestions(value)
@@ -226,20 +413,43 @@ export class SymbolSearch extends PureComponent {
 
   debouncedGetSuggestions = debounce(this.getSuggestions, 300);
 
-  handleSuggestionsFetchRequested = async ({ value }) => {
+  handleSuggestionsFetchRequested = async ({ value, reason }) => {
+    if (reason === 'suggestion-selected') return;
     this.debouncedGetSuggestions(value);
   };
 
   handleSuggestionsClearRequested = () => {};
 
-  handleSuggestionSelected = (event, { suggestion }) => {
+  handleSuggestionSelected = async (event, { suggestion }) => {
     const { onChange, onClose, autoFill } = this.props;
     this.setState({ value: '' });
 
     const label = autoFill.length ? autoFill : suggestion.translatedId;
 
+    const fetchArasaacImageUrl = async () => {
+      const suggestionImageReq = `${suggestion.src}&url=true`;
+      const imageArasaacUrl =
+        await API.arasaacPictogramsGetImageUrl(suggestionImageReq);
+
+      // return static url when cannot retrive the image from arasaac server
+      if (!imageArasaacUrl.length && suggestion.keyPath)
+        return `https://static.arasaac.org/pictograms/${suggestion.keyPath}/${
+          suggestion.keyPath
+        }_500.png`;
+
+      return imageArasaacUrl.length ? imageArasaacUrl : suggestion.src;
+    };
+
+    // Cboard Symbols already have the correct URL, no need to fetch
+    const symbolImage = suggestion.fromArasaac
+      ? await fetchArasaacImageUrl()
+      : suggestion.src;
+
+    const keyPath = suggestion.keyPath ? suggestion.keyPath : undefined;
+
     onChange({
-      image: suggestion.src,
+      image: symbolImage,
+      keyPath: keyPath,
       label: label,
       labelKey: undefined
     }).then(() => onClose());
@@ -261,6 +471,7 @@ export class SymbolSearch extends PureComponent {
         <Symbol
           label={suggestion.translatedId}
           image={suggestion.src}
+          keyPath={suggestion.keyPath}
           labelpos={LABEL_POSITION_BELOW}
         />
       </div>
@@ -272,17 +483,45 @@ export class SymbolSearch extends PureComponent {
     return <div {...containerProps}>{children}</div>;
   }
 
-  handleChangeOption = opt => {
-    const newSymbolSets = this.state.symbolSets.map(option => {
+  handleChangeOption = (opt) => {
+    const newSymbolSets = this.state.symbolSets.map((option) => {
       if (option.id === opt.id) {
-        option.enabled = !option.enabled;
+        return { ...option, enabled: !option.enabled };
       }
       return option;
     });
-    this.setState({
-      symbolSets: newSymbolSets
-    });
-    this.getSuggestions(this.state.value);
+    this.setState(
+      {
+        symbolSets: newSymbolSets
+      },
+      () => {
+        this.getSuggestions(this.state.value);
+      }
+    );
+  };
+
+  handleSkinToneChange = (event) => {
+    const newSkin = event ? event.target.value : defaultSkin;
+    this.setState(
+      {
+        skin: newSkin
+      },
+      () => {
+        this.getSuggestions(this.state.value);
+      }
+    );
+  };
+
+  handleHairColorChange = (event) => {
+    const newHair = event ? event.target.value : defaultHair;
+    this.setState(
+      {
+        hair: newHair
+      },
+      () => {
+        this.getSuggestions(this.state.value);
+      }
+    );
   };
 
   handleClearSuggest() {
@@ -290,7 +529,8 @@ export class SymbolSearch extends PureComponent {
   }
 
   render() {
-    const { intl, open, onClose } = this.props;
+    const { disableTour, intl, isSymbolSearchTourEnabled, open, onClose } =
+      this.props;
 
     const clearButton =
       this.state.value.length > 0 ? (
@@ -308,9 +548,22 @@ export class SymbolSearch extends PureComponent {
           </Tooltip>
         </div>
       ) : null;
-
+    const skinOptions = (
+      <SkinToneSelect
+        selectedColor={this.state.skin}
+        onChange={this.handleSkinToneChange}
+        disabled={this.isSkinToneDisabled}
+      />
+    );
+    const hairOptions = (
+      <HairColorSelect
+        selectedColor={this.state.hair}
+        onChange={this.handleHairColorChange}
+        disabled={this.isHairColorDisabled}
+      />
+    );
     const autoSuggest = (
-      <div className="react-autosuggest__container">
+      <div className="react-autosuggest__container more-options">
         <Autosuggest
           aria-label="Search auto-suggest"
           alwaysRenderSuggestions={true}
@@ -331,9 +584,19 @@ export class SymbolSearch extends PureComponent {
             onChange: this.handleChange
           }}
         />
+        {skinOptions}
+        {hairOptions}
         {clearButton}
       </div>
     );
+    const symbolNotFound =
+      !this.state.isFetchingArasaac &&
+      !this.state.isFetchingGlobalsymbols &&
+      !this.state.isFetchingCboardSymbols &&
+      this.state.value.trim() !== '' &&
+      this.state.suggestions.length === 0 ? (
+        <SymbolNotFound />
+      ) : null;
 
     return (
       <div>
@@ -347,6 +610,14 @@ export class SymbolSearch extends PureComponent {
             options={this.state.symbolSets}
             onChange={this.handleChangeOption}
           />
+          {symbolNotFound}
+          {isSymbolSearchTourEnabled && (
+            <SymbolSearchTour
+              disableTour={disableTour}
+              intl={intl}
+              isSymbolSearchTourEnabled={isSymbolSearchTourEnabled}
+            />
+          )}
         </FullScreenDialog>
       </div>
     );

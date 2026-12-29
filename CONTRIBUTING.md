@@ -2,16 +2,12 @@
 
 Interested in contributing to Cboard? Thanks! There are plenty of ways you can help.
 
-Please take a moment to review this document in order to make the contribution process easy and effective for everyone involved.
+## Ways of contributing
 
-Following these guidelines helps to communicate that you respect the time of the developers managing and developing this open source project. In return, they should reciprocate that respect in addressing your issue or assessing patches and features.
-
-## Ways of contributing 
-
-- As a developer 
-- As a translator 
+- As a developer
+- As a translator
 - As a manual tester
-- As an automation tester 
+- As an automation tester
 
 **We're using Discord to collaborate, join us at: https://discord.gg/TEH8uxh**
 
@@ -19,76 +15,64 @@ Following these guidelines helps to communicate that you respect the time of the
 
 ### What you need to know
 
-In order to contribute as a developer, you will need to have a basic understanding of [React](https://facebook.github.io/react/docs/hello-world.html) and probably [Redux](https://egghead.io/courses/getting-started-with-redux), you will also need to be familiar with [Material-UI](https://material-ui.com/).
+In order to contribute as a developer, you will need to have a basic understanding of [React](https://react.dev/learn) and probably [Redux](https://redux.js.org/introduction/getting-started), you will also need to be familiar with [Material-UI v4](https://v4.mui.com/), the version Cboard uses (the current MUI docs describe a newer major version with a different API).
 
 ### Submitting a Pull Request
 
-Good pull requests, such as patches, improvements, and new features, are a fantastic help. They should remain focused in scope and avoid containing unrelated commits.
+Good pull requests, such as patches, improvements, and new features, are a fantastic help. To make yours easy to review:
 
-Please **ask first** if somebody else is already working on this or the core developers think your feature is in-scope for Cboard. Generally always have a related issue with discussions for whatever you are including.
+- **Discuss bigger changes first.** For new features or larger changes, open an issue or comment on an existing one, so we can confirm nobody else is on it and that it fits Cboard. Small, obvious fixes such as typos or simple bugs don't need one.
+- **Keep it focused.** One change per pull request, with no unrelated commits.
+- **Fill in the template.** Say why the change is needed, what changed, what could break and how you tested it.
+- **Check it before you push.** Run `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm run i18n:check`, `npm test` and `npm run build`. CI also runs these checks.
 
 ### Setting Up a Local Copy
 
-1. Clone the repo with `git clone https://github.com/cboard-org/cboard.git`
+Follow [Development](README.md#development) in the README for setup.
 
-2. Run `yarn install` in the root `cboard` folder.
-
-Once it is done, you can modify any file locally and run `yarn start`, `yarn test` or `yarn run build`.
+To debug in the Android, iOS and Windows apps, use `npm run build-cordova-debug`, which builds without minifying.
 
 ## As a translator
 
-To help with translations and proofreading please use our translation management platform: https://crowdin.com/project/cboard
+Cboard is available in more than 40 languages, almost all machine translated and never reviewed by a human speaker. There are no official translators on the team: for most languages, the first person to proofread them is a volunteer from the community.
 
-We currently support 40 languages, most of which were machine translated and require proofreading.
-Help us make Cboard available in your country!
+Translation happens on [Crowdin](https://crowdin.com/project/cboard). No installation and no code required.
+
+1. Create a free [Crowdin account](https://crowdin.com/join), then open the [Cboard project](https://crowdin.com/project/cboard) and join it, selecting your language. If your language isn't listed, ask in [issue #89](https://github.com/cboard-org/cboard/issues/89).
+2. Before you start, comment in [issue #89](https://github.com/cboard-org/cboard/issues/89) with the language you are taking, so two people don't review the same strings, and ask for **proofreader** rights on it. Only proofreaders can approve strings.
+3. **Translate** empty strings and **proofread** the machine-translated ones. Watch for context: many strings are symbol labels (single words that must read as a child would say them), others are settings and buttons.
+4. **Approve** each string as you review it, so others know it has been checked. Work in batches: a partly reviewed language is already an improvement.
+
+A maintainer pulls translations into the app periodically, so there is nothing else you need to do.
 
 ## As a manual tester
 
-We track all of the project issues using Github:
-https://github.com/cboard-org/cboard/issues
- 
-Our issue tracker is quite active, typically we got two-three bugs/week, then active tester participation is highly appreciated in order to clarify, reproduce, and track the bugs.
-**We need help on writing a test plan!**
-We have never written a test plan for cboard and it feels really bad. We will appreciate people that is able to design and create a comprehensive test plan covering all of the features and functions of the applications that are available in the Cboard system. 
+We track bugs and feature requests in [GitHub issues](https://github.com/cboard-org/cboard/issues). New reports come in every week, and testers help a lot by reproducing them, adding clear steps and noting which platforms are affected.
 
-## As an automation tester 
-If you are proficient with automation testing, we will be happy if you can help us!. 
-We have developed a little automation framework based on [Webdriver.io](https://webdriver.io/), that runs using the cloud service provided by [Browserstack](https://www.browserstack.com/). Here you can find the repository to start collaborating: 
-https://github.com/cboard-org/cboard-webdriverio
+**We'd also love help with a test plan.** Cboard still needs a comprehensive manual test plan. If you can design one that covers its main features across web, Android, iOS and Windows, please get in touch.
+
+## As an automation tester
+
+If you're experienced with test automation, we'd be happy to have your help. The end-to-end tests use [Playwright](https://playwright.dev/) and live in this repository under [`tests/`](tests/README.md). They run against the QA site on [Browserstack](https://www.browserstack.com/) after each deploy.
+
+## For maintainers
+
+### Pulling translations from Crowdin
+
+You need a Crowdin personal access token:
+
+```bash
+CROWDIN_PERSONAL_TOKEN={token} npm run translations:pull
+```
+
+This updates the locale files in `src/translations`, such as `en-US.json`. Then commit the updated files. `npm run translations:push`, which uploads `cboard.json` to Crowdin, reads the same token.
+
+### Releases
+
+Releases to QA and production go by Git tag (`qa-vX.Y.Z`, `prod-vX.Y.Z`); see [`.circleci/README.md`](.circleci/README.md).
 
 ## Financial contributions
 
-We also welcome financial contributions in full transparency on our [open collective](https://opencollective.com/cboard).
-Anyone can file an expense. If the expense makes sense for the development of the community, it will be "merged" in the ledger of our open collective by the core contributors and the person who filed the expense will be reimbursed.
+We also welcome financial contributions, managed in full transparency on our [Open Collective](https://opencollective.com/cboard). Anyone can file an expense there. If it helps the project, the core contributors approve it and the person who filed it is reimbursed.
 
-
-## Credits
-
-
-### Contributors
-
-Thank you to all the people who have already contributed to cboard!
-<a href="graphs/contributors"><img src="https://opencollective.com/cboard/contributors.svg?width=890" /></a>
-
-
-### Backers
-
-Thank you to all our backers! [[Become a backer](https://opencollective.com/cboard#backer)]
-
-<a href="https://opencollective.com/cboard#backers" target="_blank"><img src="https://opencollective.com/cboard/backers.svg?width=890"></a>
-
-
-### Sponsors
-
-Thank you to all our sponsors! (please ask your company to also support this open source project by [becoming a sponsor](https://opencollective.com/cboard#sponsor))
-
-<a href="https://opencollective.com/cboard/sponsor/0/website" target="_blank"><img src="https://opencollective.com/cboard/sponsor/0/avatar.svg"></a>
-<a href="https://opencollective.com/cboard/sponsor/1/website" target="_blank"><img src="https://opencollective.com/cboard/sponsor/1/avatar.svg"></a>
-<a href="https://opencollective.com/cboard/sponsor/2/website" target="_blank"><img src="https://opencollective.com/cboard/sponsor/2/avatar.svg"></a>
-<a href="https://opencollective.com/cboard/sponsor/3/website" target="_blank"><img src="https://opencollective.com/cboard/sponsor/3/avatar.svg"></a>
-<a href="https://opencollective.com/cboard/sponsor/4/website" target="_blank"><img src="https://opencollective.com/cboard/sponsor/4/avatar.svg"></a>
-<a href="https://opencollective.com/cboard/sponsor/5/website" target="_blank"><img src="https://opencollective.com/cboard/sponsor/5/avatar.svg"></a>
-<a href="https://opencollective.com/cboard/sponsor/6/website" target="_blank"><img src="https://opencollective.com/cboard/sponsor/6/avatar.svg"></a>
-<a href="https://opencollective.com/cboard/sponsor/7/website" target="_blank"><img src="https://opencollective.com/cboard/sponsor/7/avatar.svg"></a>
-<a href="https://opencollective.com/cboard/sponsor/8/website" target="_blank"><img src="https://opencollective.com/cboard/sponsor/8/avatar.svg"></a>
-<a href="https://opencollective.com/cboard/sponsor/9/website" target="_blank"><img src="https://opencollective.com/cboard/sponsor/9/avatar.svg"></a>
+Thank you to everyone who has contributed so far. You can see [all contributors](https://github.com/cboard-org/cboard/graphs/contributors) on GitHub, and our [backers and sponsors](README.md#backers-and-sponsors) in the README.

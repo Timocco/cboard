@@ -1,157 +1,112 @@
-[![Digital public good](https://github.com/cboard-org/cboard/blob/master/public/images/dpg-badge.png)](https://digitalpublicgoods.net/registry/)
+[![CircleCI build status](https://circleci.com/gh/cboard-org/cboard.svg?style=shield)](https://app.circleci.com/pipelines/github/cboard-org/cboard)
+[![DPG Badge](https://img.shields.io/badge/Verified-DPG-3333AB?logo=data:image/svg%2bxml;base64,PHN2ZyB3aWR0aD0iMzEiIGhlaWdodD0iMzMiIHZpZXdCb3g9IjAgMCAzMSAzMyIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHBhdGggZD0iTTE0LjIwMDggMjEuMzY3OEwxMC4xNzM2IDE4LjAxMjRMMTEuNTIxOSAxNi40MDAzTDEzLjk5MjggMTguNDU5TDE5LjYyNjkgMTIuMjExMUwyMS4xOTA5IDEzLjYxNkwxNC4yMDA4IDIxLjM2NzhaTTI0LjYyNDEgOS4zNTEyN0wyNC44MDcxIDMuMDcyOTdMMTguODgxIDUuMTg2NjJMMTUuMzMxNCAtMi4zMzA4MmUtMDVMMTEuNzgyMSA1LjE4NjYyTDUuODU2MDEgMy4wNzI5N0w2LjAzOTA2IDkuMzUxMjdMMCAxMS4xMTc3TDMuODQ1MjEgMTYuMDg5NUwwIDIxLjA2MTJMNi4wMzkwNiAyMi44Mjc3TDUuODU2MDEgMjkuMTA2TDExLjc4MjEgMjYuOTkyM0wxNS4zMzE0IDMyLjE3OUwxOC44ODEgMjYuOTkyM0wyNC44MDcxIDI5LjEwNkwyNC42MjQxIDIyLjgyNzdMMzAuNjYzMSAyMS4wNjEyTDI2LjgxNzYgMTYuMDg5NUwzMC42NjMxIDExLjExNzdMMjQuNjI0MSA5LjM1MTI3WiIgZmlsbD0id2hpdGUiLz4KPC9zdmc+Cg==)](https://digitalpublicgoods.net/r/cboard)
 [![Crowdin](https://d322cqt584bo4o.cloudfront.net/cboard/localized.svg)](https://crowdin.com/project/cboard)
-[![Backers on Open Collective](https://opencollective.com/cboard/backers/badge.svg)](#backers)
-[![Sponsors on Open Collective](https://opencollective.com/cboard/sponsors/badge.svg)](#sponsors)
-[![cboard-org](https://circleci.com/gh/cboard-org/cboard.svg?style=shield)](https://app.circleci.com/pipelines/github/cboard-org/cboard)
-# Cboard - AAC Communication Board for the Browser
 
-[Cboard](https://app.cboard.io) is an augmentative and alternative communication (AAC) web application, allowing users with speech and language impairments (autism, cerebral palsy) to communicate by symbols and text-to-speech.
+# Cboard
 
-![Cboard GIF demo](public/videos/demo.gif)
+Cboard helps people with speech and language impairments communicate using symbols and text-to-speech. It's an open-source augmentative and alternative communication (AAC) app.
 
-The app uses the browser's Speech Synthesis API to generate speech when a symbol is clicked, there are thousands of symbols from the most popular AAC symbol libraries to choose from when creating a board. Cboard is available in 40 languages (support varies by platform - Android, iOS, Windows).
+Use it [on the web](https://app.cboard.io), or install it on [Android](https://play.google.com/store/apps/details?id=com.unicef.cboard), [iOS](https://apps.apple.com/app/id6453683048) or [Windows](https://apps.microsoft.com/detail/XP9M5KQV699FLR). The installed apps also work offline, as long as you use a voice that's on your device.
 
-**We're using Discord to collaborate, join us at: https://discord.gg/TEH8uxh**
+![Tapping symbols in Cboard to build a message, then switching the language to Spanish, which translates the board and the message](public/videos/demo.gif)
 
-## How does it work?
+Tap a symbol and Cboard says it aloud. You can use thousands of symbols from Mulberry, ARASAAC and Global Symbols. Cboard supports more than 40 languages, depending on the voices on your device.
 
-This video shows Srna, she is one of the children who have received the Cboard Communicator thanks to UNICEF’s ["For every child, a voice"](https://www.unicef.org/innovation/stories/giving-every-child-voice-aac-technology) project.
+## RESTORE-Skills
 
-<a href="https://youtu.be/wqLauXnyLhY"><img src="https://img.youtube.com/vi/wqLauXnyLhY/0.jpg" alt="Real Look Autism Episode 8" width="480" height="360"></a>
+This is upstream's version with our look, our sign-in and all features unlocked (`src/constants.js`).
+
+On a tenant's address, such as `https://acme-cboard.restoreskills.com`, users sign in with the Keycloak realm `acme`, as in the provider portal (`src/tenant.js`). On localhost the realm is the first part of the path the first time, http://localhost:3001/acme, or the host name, http://acme-cboard.localhost:3001. On other addresses CBoard works as before, and other products open it through `/sso/login?iss=` or, the old way, `/sso/jwt/`.
+
+`REACT_APP_DEV_API_URL` is the address of the API. The README of cboard-api tells how to run everything on your computer.
+
+## See it in use
+
+Srna is one of the children who got Cboard through UNICEF's ["For every child, a voice"](https://www.unicef.org/innovation/stories/giving-every-child-voice-aac-technology) project.
+
+<a href="https://youtu.be/wqLauXnyLhY"><img src="docs/images/srna-video.svg" alt="Watch Srna use Cboard on YouTube" width="640" height="360"></a>
+
+## Contributing
+
+- [Write code](#development). See also the [contributing guide](CONTRIBUTING.md).
+- [Translate or proofread](#translations) your language.
+- [Report or reproduce bugs](https://github.com/cboard-org/cboard/issues).
+- [Donate](https://opencollective.com/cboard) through Open Collective.
+- Ask questions or just say hi on [Discord](https://discord.gg/TEH8uxh).
 
 ## Translations
 
-The app supports 40 languages.
-Languages were machine translated and require proofreading, if you want to help proofread, please use our translation management platform: https://crowdin.com/project/cboard
+Most of Cboard's languages are machine translated and no human speaker has checked them, so expect mistakes. If you speak one of them, you can fix it on [Crowdin](https://crowdin.com/project/cboard), no coding needed.
 
-**You do not need to be a programmer!**
+See [the steps](CONTRIBUTING.md#as-a-translator), then claim your language in [issue #89](https://github.com/cboard-org/cboard/issues/89).
 
-Translations play a major role in this project and they contribute a lot for inclusion of children specially in non developed countries. Please consider to collaborate with us!
+## Development
 
-### Translations for developers
+### Setup
 
-In order to pull the latest translations from CrowdIn into the codebase, you can run `yarn translations:pull`. This will update all language files such as `en.json` as well as the central `cboard.json` file. Please note that this requires the CrowdIn API key to be available in the `.private` config file. Refer to [Secrets Management](#secrets-management). After the script completes, changes to the translation files will need to be committed to the repo by the usual process.
-
-## Getting Started
-
-### Dependency Installation
-
-Our Cboard uses packages from the Restore package repository. Before installing dependencies, run the following command to authenticate with the private repository:
+You'll need the Node.js version in [`.nvmrc`](.nvmrc).
 
 ```bash
-npm run auth
+git clone https://github.com/cboard-org/cboard.git
+cd cboard
+npm ci
+npm start
 ```
 
-### `npm start` or `yarn start`
+The app runs at [http://localhost:3000](http://localhost:3000) and reloads when you edit a file.
 
-Runs the app in development mode.<br>
-Open [http://localhost:3000](http://localhost:3000) to view it in the browser.
+- **Tests:** `npm test` runs all the tests once. `npm test -- --watch` keeps running the ones for the files you changed.
+- **Pull requests:** before opening one, run the checks in the [contributing guide](CONTRIBUTING.md#submitting-a-pull-request).
+- **Backend:** most work doesn't need one. Only sign-in and sync need a running [cboard-api](https://github.com/cboard-org/cboard-api).
+- **Settings and editing boards:** press the lock button (top right) four times to unlock them.
 
-The page will reload if you make edits.<br>
-You will see the build errors and lint warnings in the console.
+### Strings and languages
 
-### `npm test` or `yarn test`
+Add each new UI string to its component's `*.messages.js` file and to `src/translations/src/cboard.json`, then run `npm run i18n:check`. Don't edit `src/translations/*.json` directly: Crowdin overwrites them.
 
-Runs the test watcher in an interactive mode.<br>
-By default, runs tests related to files changed since the last commit.
+To add a new language, follow [Add a language](docs/add-a-language.md).
 
-[Read more about testing.](https://github.com/facebookincubator/create-react-app/blob/master/packages/react-scripts/template/README.md#running-tests)
+### Docker
 
-### `npm run build` or `yarn build`
+- `make image` builds a Docker image with Cboard built for production, tagged `cboard/cboard:latest`.
+- `make run` runs that image and serves it at [http://localhost:8080](http://localhost:8080).
 
-Builds the app for production to the `build` folder.<br>
-It correctly bundles React in production mode and optimizes the build for the best performance.
+## Special thanks
 
-The build is minified and the filenames include the hashes.<br>
-By default, it also [includes a service worker](https://github.com/facebookincubator/create-react-app/blob/master/packages/react-scripts/template/README.md#making-a-progressive-web-app) so that Cboard loads from local cache on future visits.
+To the libraries behind Cboard's symbols:
 
-Cboard is ready to be deployed.
+<table>
+  <tr>
+    <td align="center" valign="top" width="150">
+      <a href="https://mulberrysymbols.org/"><img src="public/symbols/mulberry/hello.svg" alt="" width="40" height="40"><br>Mulberry</a>
+    </td>
+    <td align="center" valign="top" width="150">
+      <a href="https://arasaac.org/"><img src="https://github.com/ARASAAC.png?size=80" alt="" width="40" height="40"><br>ARASAAC</a>
+    </td>
+    <td align="center" valign="top" width="150">
+      <a href="https://globalsymbols.com/"><img src="https://github.com/globalsymbols.png?size=80" alt="" width="40" height="40"><br>Global Symbols</a>
+    </td>
+  </tr>
+</table>
 
-### `npm run build-cordova-debug`
+And to:
 
-Use this to produce non-minified build for use in debugging within Cordova. It uses `react-app-rewired` & `config-overrides.js` to  customize webpack operation without ejecting react.
+- [Crowdin](https://crowdin.com/) for the translation platform
+- [BrowserStack](https://www.browserstack.com/) for the test automation platform
+- [CSS-Tricks](https://css-tricks.com) for early feedback and support
 
-See [CCBoard](https://github.com/nous-/cboard) repo for packaging this C-Board application within Cordova.
+## Backers and sponsors
 
-## Docker getting started
+Thank you to everyone who [supports Cboard on Open Collective](https://opencollective.com/cboard). Become a sponsor and your logo goes here too.
 
-### `make image`
+<a href="https://opencollective.com/cboard#sponsors" target="_blank"><img src="https://opencollective.com/cboard/sponsors.svg?width=890&button=false" alt="Cboard sponsors on Open Collective"></a>
 
-Creates a Docker image with cboard built for production. The image is tagged as cboard:latest.
+<a href="https://opencollective.com/cboard#backers" target="_blank"><img src="https://opencollective.com/cboard/backers.svg?width=890&button=false" alt="Cboard backers on Open Collective"></a>
 
-### `make run`
+## Legal & licenses
 
-Runs the cboard:latest Docker image on port 5000.
+Copyright © 2017-2026, Assistive Technology LLC & Cboard contributors.
 
-## Secrets Management
-
-Some external services have APIs we want to access, and these require API keys. To prevent open disclosure of these keys in the public repository, while still tracking them with the code, we encrypt some secrets into a GPG file. These files are `env/local-private.gpg` and `env/prod-private.gpg`.
-
-In order to access the secrets, you must request the `ENCRYPTION_KEY` from @shaycojo and then run the decrypt script: `ENCRYPTION_KEY={key-goes-here} yarn decrypt:local` (or `prod`), which will create the file `.private/local.js` with the secrets in plain text where the scripts can access them. **The files in `.private` should never be committed to the repository.**
-
-If you need to add or change a secret, make the change to the `.private/local.js` file, and then run the encryption script: `ENCRYPTION_KEY={key-goes-here} yarn encrypt:local` (or `prod`).
-
-_Note: These keys/secrets are *not* required to run or develop Cboard._ They are used with scripts by some team members.
-
-## About the Cboard community
-
-[![Cauldron dashboard and metrics for the Cboard project community](https://cauldron.io/project/1683/stats.svg)](https://cauldron.io/project/1683 "Cauldron dashboard and metrics for the Cboard project community")
-
-## Thanks
-
-### Symbols sources
-
-<img src="https://mulberrysymbols.org/assets/examples/hello.svg" href="https://mulberrysymbols.org" alt="Mulberry" width="40" height="40"> [Mulberry](https://mulberrysymbols.org/)
-
-<img src="https://static.arasaac.org/images/arasaac-logo.svg" href="https://mulberrysymbols.org" alt="ARASAAC" width="40" height="40"> [ARASAAC](http://www.arasaac.org/)
-
-<img src="https://globalsymbols.com/assets/logo-with-text-5c57659e34824e7b2907a36895745f9e39e7f1c015ea77d6968eb75a52c8389f.svg" href="https://globalsymbols.com" alt="Global Symbols" width="40" height="40"> [Global Symbols](https://globalsymbols.com/)
-
-### Translation
-
-<img src="https://support.crowdin.com/assets/logos/crowdin-symbol.png" href="https://crowdin.com/" alt="Crowdin" width="40" height="40">[  Crowdin](https://crowdin.com/) - for providing the localization management platform.
-
-### Testing platform
-
-<img src="https://avatars2.githubusercontent.com/u/1119453?s=200&v=4" href="https://www.browserstack.com/" alt="Browserstack" width="40" height="40">[  Browserstack](https://www.browserstack.com/) - for providing the automation infrastructure for testing.
-
-### Development
-
-<img src="./public/images/sponsers/css-tricks.svg" alt="CSS-Tricks" width="120" height="39">[  CSS Tricks](https://css-tricks.com) - for providing feedback and support from the early stage.
-
-## Contributors
-
-This project exists thanks to all the people who contribute. [[Contribute](CONTRIBUTING.md)].
-<a href="https://github.com/cboard-org/cboard/graphs/contributors"><img src="https://opencollective.com/cboard/contributors.svg?width=890&button=false" /></a>
-
-## Backers
-
-Thank you to all our backers! 🙏 [[Become a backer](https://opencollective.com/cboard#backer)]
-
-<a href="https://opencollective.com/cboard#backers" target="_blank"><img src="https://opencollective.com/cboard/backers.svg?width=890"></a>
-
-## Sponsors
-
-Support this project by becoming a sponsor. Your logo will show up here with a link to your website. [[Become a sponsor](https://opencollective.com/cboard#sponsor)]
-
-<a href="https://opencollective.com/cboard/sponsor/0/website" target="_blank"><img src="https://opencollective.com/cboard/sponsor/0/avatar.svg"></a>
-<a href="https://opencollective.com/cboard/sponsor/1/website" target="_blank"><img src="https://opencollective.com/cboard/sponsor/1/avatar.svg"></a>
-<a href="https://opencollective.com/cboard/sponsor/2/website" target="_blank"><img src="https://opencollective.com/cboard/sponsor/2/avatar.svg"></a>
-<a href="https://opencollective.com/cboard/sponsor/3/website" target="_blank"><img src="https://opencollective.com/cboard/sponsor/3/avatar.svg"></a>
-<a href="https://opencollective.com/cboard/sponsor/4/website" target="_blank"><img src="https://opencollective.com/cboard/sponsor/4/avatar.svg"></a>
-<a href="https://opencollective.com/cboard/sponsor/5/website" target="_blank"><img src="https://opencollective.com/cboard/sponsor/5/avatar.svg"></a>
-<a href="https://opencollective.com/cboard/sponsor/6/website" target="_blank"><img src="https://opencollective.com/cboard/sponsor/6/avatar.svg"></a>
-<a href="https://opencollective.com/cboard/sponsor/7/website" target="_blank"><img src="https://opencollective.com/cboard/sponsor/7/avatar.svg"></a>
-<a href="https://opencollective.com/cboard/sponsor/8/website" target="_blank"><img src="https://opencollective.com/cboard/sponsor/8/avatar.svg"></a>
-<a href="https://opencollective.com/cboard/sponsor/9/website" target="_blank"><img src="https://opencollective.com/cboard/sponsor/9/avatar.svg"></a>
-
-
-## :memo: Legal & licenses
-
-Copyright © 2017-2021, [OTTAA Project](https://ottaa-project.github.io/) & Cboard contributors.
-
-This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License version 3 as published by the Free Software Foundation.
-
-* Code - [GPLv3](https://github.com/cboard-org/cboard/blob/master/LICENSE.txt)
-* Mulberry Symbols - [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
-* ARASAAC Symbols - [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)
+- Code — [GPLv3](LICENSE.txt)
+- Mulberry Symbols — [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- ARASAAC Symbols — [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)

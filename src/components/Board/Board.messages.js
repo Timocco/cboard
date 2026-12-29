@@ -72,7 +72,7 @@ export default defineMessages({
   boardMissed: {
     id: 'cboard.components.Board.boardMissed',
     defaultMessage:
-      'We are sorry but we have missed this folder / board. We recommend you to create it again.'
+      'Sorry, this folder or board is missing. Edit this tile to link it again.'
   },
   copyPublicBoardTitle: {
     id: 'cboard.components.Board.copyPublicBoardTitle',
@@ -104,6 +104,11 @@ export default defineMessages({
     id: 'cboard.components.Board.boardCopiedSuccessfully',
     defaultMessage: 'Board successfully added to your Communicator.'
   },
+  boardCopiedPartially: {
+    id: 'cboard.components.Board.boardCopiedPartially',
+    defaultMessage:
+      "Board added to your Communicator, but some folders couldn't be copied."
+  },
   boardCopyError: {
     id: 'cboard.components.Board.boardCopyError',
     defaultMessage: 'ERROR: There was an error trying to get the board.'
@@ -116,7 +121,7 @@ export default defineMessages({
   offlineVoiceAlert: {
     id: 'cboard.components.Board.offlineVoiceAlert',
     defaultMessage:
-      'WARNING: you are using an online voice, but it looks you are offline! Cboard might not work properly.'
+      'WARNING: you are using an online voice, but it looks you are offline!'
   },
   offlineChangeVoice: {
     id: 'cboard.components.Board.offlineChangeVoice',
@@ -137,6 +142,10 @@ export default defineMessages({
   walkthroughWelcome: {
     id: 'cboard.components.Board.walkthroughWelcome',
     defaultMessage: 'Welcome to Cboard!'
+  },
+  walkthroughChooseABoard: {
+    id: 'cboard.components.Board.walkthroughChooseABoard',
+    defaultMessage: 'Choose a board to start'
   },
   walkthroughUnlock: {
     id: 'cboard.components.Board.walkthroughUnlock',
@@ -175,6 +184,10 @@ export default defineMessages({
     defaultMessage:
       'Here you can access your communicator, edit it and enrich it with more boards.'
   },
+  walkthroughDefaultBoardsSelector: {
+    id: 'cboard.components.Board.walkthroughDefaultBoardsSelector',
+    defaultMessage: 'Here you can switch between different featured boards'
+  },
   walkthroughEndTour: {
     id: 'cboard.components.Board.walkthroughEndTour',
     defaultMessage: 'End Tour'
@@ -210,5 +223,19 @@ export default defineMessages({
   writeAndSay: {
     id: 'cboard.components.Board.writeAndSay',
     defaultMessage: 'Write and say'
+  },
+  importCbuilderBoardTitle: {
+    id: 'cboard.components.Board.importCbuilderBoardTitle',
+    defaultMessage: 'Import CBuilder Board'
+  },
+  importCbuilderBoardDesc: {
+    id: 'cboard.components.Board.importCbuilderBoardDesc',
+    defaultMessage:
+      'You are trying to import a CBuilder board. In order to use and edit this board you have to copy it into your communicator boards.'
+  },
+  loginToImport: {
+    id: 'cboard.components.Board.loginToImport',
+    defaultMessage:
+      'To import a CBuilder board, you must be logged in with the same account that was used to create the board.'
   }
 });

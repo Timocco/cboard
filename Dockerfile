@@ -1,10 +1,12 @@
 # Stage 1 - the build process
-FROM node:16-alpine as build-deps
+FROM node:26.15.1 AS build-deps
 WORKDIR /usr/src/app
-COPY package.json yarn.lock ./
-RUN yarn install
+COPY package.json package-lock.json .npmrc ./
+RUN HUSKY=0 npm ci
 COPY . ./
-RUN yarn build
+ARG REACT_APP_VERSION
+ENV REACT_APP_VERSION=$REACT_APP_VERSION
+RUN npm run build
 
 # Stage 2 - the production environment
 FROM nginx:stable-alpine

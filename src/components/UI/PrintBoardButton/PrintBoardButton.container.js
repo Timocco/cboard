@@ -6,6 +6,7 @@ import PrintBoardButton from './PrintBoardButton.component';
 import PrintBoardDialog from './PrintBoardDialog.component';
 import messages from './PrintBoardButton.messages';
 import { showNotification } from '../../Notifications/Notifications.actions';
+import { MEDIUM_FONT_SIZE } from '../../Settings/Export/Export.constants';
 
 class PrintBoardButtonContainer extends React.Component {
   constructor(props) {
@@ -33,14 +34,18 @@ class PrintBoardButtonContainer extends React.Component {
     this.setState({ loading: true });
     const { boardData, intl, showNotification } = this.props;
     const currentBoard = boardData.boards.find(
-      board => board.id === boardData.activeBoardId
+      (board) => board.id === boardData.activeBoardId
     );
 
-    const { pdfExportAdapter } = await this.exportHelpers;
-    pdfExportAdapter([currentBoard], intl).then(() => {
-      this.setState({ loading: false });
+    try {
+      const { pdfExportAdapter } = await this.exportHelpers;
+      await pdfExportAdapter([currentBoard], MEDIUM_FONT_SIZE, intl);
       showNotification(intl.formatMessage(messages.boardDownloaded));
-    });
+    } catch (error) {
+      console.error(error);
+    } finally {
+      this.setState({ loading: false });
+    }
   }
 
   render() {
@@ -72,7 +77,7 @@ PrintBoardButtonContainer.propTypes = {
   disabled: PropTypes.bool
 };
 
-const mapStateToProps = state => ({
+const mapStateToProps = (state) => ({
   boardData: state.board
 });
 

@@ -2,19 +2,9 @@ import * as actions from '../Communicator.actions';
 import * as types from '../Communicator.constants';
 import configureMockStore from 'redux-mock-store';
 import thunk from 'redux-thunk';
-import defaultBoards from '../../../api/boards.json';
 
 const mockStore = configureMockStore([thunk]);
 
-const mockBoard = {
-  name: 'tewt',
-  id: '123',
-  tiles: [{ id: '1234', loadBoard: '456456456456456456456' }],
-  isPublic: false,
-  email: 'asd@qwe.com',
-  markToUpdate: true
-};
-const [...boards] = defaultBoards.advanced;
 const communicatorData = {
   author: 'Cboard Team',
   boards: ['root'],
@@ -23,19 +13,6 @@ const communicatorData = {
   id: 'cboard_default',
   name: "Cboard's Communicator",
   rootBoard: 'root'
-};
-
-const initialState = {
-  board: {
-    boards,
-    output: [],
-    activeBoardId: null,
-    navHistory: [],
-    isFetching: false
-  },
-  communicator: {
-    communicators: [communicatorData]
-  }
 };
 
 describe('actions', () => {
@@ -92,15 +69,6 @@ describe('actions', () => {
       boardId
     };
     expect(actions.addBoardCommunicator(boardId)).toEqual(expectedAction);
-  });
-
-  it('should create an action to delete board communicator', () => {
-    const boardId = {};
-    const expectedAction = {
-      type: types.DELETE_BOARD_COMMUNICATOR,
-      boardId
-    };
-    expect(actions.deleteBoardCommunicator(boardId)).toEqual(expectedAction);
   });
 
   it('should create an action to replace board communicator', () => {
@@ -209,35 +177,41 @@ describe('actions', () => {
       expectedAction
     );
   });
-  it('should contain thunk functions', () => {
-    expect(actions.updateApiCommunicator(communicatorData)).toBeDefined();
-    expect(actions.createApiCommunicator(communicatorData, 'id')).toBeDefined();
-    expect(actions.getApiMyCommunicators()).toBeDefined();
-  });
-  it('check upsertCommunicator', () => {
-    const store = mockStore(initialState);
-    store.dispatch(actions.upsertCommunicator(communicatorData));
-  });
-  it('check getApiMyCommunicators', () => {
-    const store = mockStore(initialState);
-    store.dispatch(actions.getApiMyCommunicators()).then(data => {
-      expect(data).toEqual();
+
+  it('pushCommunicator does not call the API when logged out', async () => {
+    const storeNoUser = mockStore({
+      app: { userData: {} },
+      communicator: { communicators: [communicatorData] }
     });
+
+    await storeNoUser.dispatch(actions.pushCommunicator(communicatorData));
+
+    expect(storeNoUser.getActions().map((a) => a.type)).toEqual([
+      types.EDIT_COMMUNICATOR,
+      types.CHANGE_COMMUNICATOR
+    ]);
   });
-  it('check updateApiCommunicator', () => {
-    const store = mockStore(initialState);
-    store
-      .dispatch(actions.updateApiCommunicator(communicatorData))
-      .then(data => {
-        expect(data).toEqual();
-      });
-  });
-  it('check createApiCommunicator', () => {
-    const store = mockStore(initialState);
-    store
-      .dispatch(actions.createApiCommunicator(communicatorData, '1122'))
-      .then(data => {
-        expect(data).toEqual();
-      });
+
+  it('pushCommunicator preserves the active communicator when changeActive is false', async () => {
+    const secondCommunicator = {
+      ...communicatorData,
+      id: 'second_comm_id',
+      name: 'Second Communicator'
+    };
+    const store = mockStore({
+      app: { userData: {} },
+      communicator: {
+        activeCommunicatorId: communicatorData.id,
+        communicators: [communicatorData, secondCommunicator]
+      }
+    });
+
+    await store.dispatch(
+      actions.pushCommunicator(secondCommunicator, { changeActive: false })
+    );
+
+    expect(store.getActions().map((a) => a.type)).toEqual([
+      types.EDIT_COMMUNICATOR
+    ]);
   });
 });
