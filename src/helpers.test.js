@@ -1,4 +1,27 @@
-import { dataURLtoBlob, isDataURL, isLocalFileURL } from './helpers';
+import {
+  dataURLtoBlob,
+  isDataURL,
+  isLocalFileURL,
+  resolveBoardName
+} from './helpers';
+
+describe('resolveBoardName', () => {
+  const intl = {
+    messages: { 'cboard.board.home': 'inicio' },
+    formatMessage: ({ id }) => intl.messages[id]
+  };
+
+  it.each([
+    [{ name: 'home', nameKey: 'cboard.board.home' }, 'inicio'],
+    [{ nameKey: 'cboard.board.home' }, 'inicio'],
+    [{ name: 'My day', nameKey: 'cboard.board.home' }, 'My day'],
+    [{ name: 'food', nameKey: 'cboard.board.food' }, 'food'],
+    [{ name: 'Mine' }, 'Mine'],
+    [{}, '']
+  ])('%j is called "%s"', (board, expected) => {
+    expect(resolveBoardName(board, intl)).toBe(expected);
+  });
+});
 
 describe('isDataURL', () => {
   it('returns true for data URLs', () => {

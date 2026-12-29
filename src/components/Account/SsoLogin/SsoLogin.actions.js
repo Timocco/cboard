@@ -25,9 +25,23 @@ export function signOut(redirect = leave) {
   };
 }
 
-// Makes our session follow the one at the tenant's Keycloak: same user, other user, or nobody.
-export function followTenantSession() {
+// Starts the session of the user in data. If it is the one who was here before, everything on this device stays,
+// also what is not saved on the server yet.
+export function startSession(data) {
   return async (dispatch, getState) => {
+    const user = getUser(getState());
+    if (user.id === data.id) {
+      dispatch(updateUserData({ ...user, authToken: data.authToken }));
+      return;
+    }
+    if (user.id) await dispatch(logout());
+    await dispatch(login({ activatedData: data }, 'oidcLogin'));
+  };
+}
+
+// Makes our session follow the one at the tenant's Keycloak. Returns false if the user has to sign in there.
+export function followTenantSession() {
+  return async (dispatch) => {
     let data;
     try {
       data = await API.oidcLogin('', await checkSignIn());
@@ -36,16 +50,11 @@ export function followTenantSession() {
         error.response?.status === 401 ||
         (!!error.code && !error.isAxiosError && error.code !== 'timeout');
       // If a server can't be reached, go on with the session that there is
-      if (isRefused) await dispatch(logout());
-      else console.error('Could not check the sign-in:', error.message);
-      return;
+      if (!isRefused)
+        console.error('Could not check the sign-in:', error.message);
+      return !isRefused;
     }
-    const user = getUser(getState());
-    if (user.id === data.id) {
-      dispatch(updateUserData({ ...user, authToken: data.authToken }));
-    } else {
-      await dispatch(logout());
-      await dispatch(login({ activatedData: data }, 'oidcLogin'));
-    }
+    await dispatch(startSession(data));
+    return true;
   };
 }

@@ -55,7 +55,42 @@ describe('TenantGate', () => {
       new Promise((resolve) => (finish = resolve));
     renderAt('/', { isLogged: true, followTenantSession });
     expect(screen.queryByText(/app at/)).not.toBeInTheDocument();
-    finish();
-    expect(await screen.findByText(/app at \//)).toBeInTheDocument();
+    finish(true);
+    expect(await screen.findByText('app at / from')).toBeInTheDocument();
+  });
+
+  it('asks a user whose session at the tenant is over to sign in', async () => {
+    getTenantRealm.mockReturnValue('ecorp');
+    renderAt('/board/1', {
+      isLogged: true,
+      followTenantSession: async () => false
+    });
+    expect(
+      await screen.findByText('app at /sso/login from /board/1')
+    ).toBeInTheDocument();
+  });
+
+  it('does not let the last user in who left the sign-in', () => {
+    getTenantRealm.mockReturnValue('ecorp');
+    const props = { isLogged: true, followTenantSession: rs.fn() };
+    const at = (pathname, authToken) => (
+      <IntlProvider locale="en">
+        <MemoryRouter>
+          <TenantGate
+            {...props}
+            authToken={authToken}
+            location={{ pathname, search: '' }}
+          >
+            boards
+          </TenantGate>
+        </MemoryRouter>
+      </IntlProvider>
+    );
+    const { rerender } = render(at('/sso/callback', 'old'));
+    rerender(at('/', 'old'));
+    expect(screen.queryByText('boards')).not.toBeInTheDocument();
+    rerender(at('/sso/callback', 'new'));
+    rerender(at('/', 'new'));
+    expect(screen.getByText('boards')).toBeInTheDocument();
   });
 });

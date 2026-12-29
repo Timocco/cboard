@@ -99,8 +99,15 @@ class API {
             teardownAndroidPlugins();
             // An SSO session that ran out can be renewed without a password
             const issuer = isTokenExpired(getAuthToken()) && getLastIssuer();
-            logoutDone = getStore().dispatch(logout());
-            history.push(issuer ? getLoginPath(issuer) : '/login-signup/');
+            if (issuer) {
+              // Without signing out, which would drop changes that are not saved on the server yet
+              if (!history.location.pathname.startsWith('/sso/')) {
+                history.push(getLoginPath(issuer));
+              }
+            } else {
+              logoutDone = getStore().dispatch(logout());
+              history.push('/login-signup/');
+            }
           } catch (err) {
             console.error(err);
           }

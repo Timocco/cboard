@@ -59,11 +59,12 @@ export const convertMediaUrlToCDN = (imageUrl) => {
 };
 
 export const resolveBoardName = ({ name, nameKey }, intl) => {
-  if (name) return name;
-  if (nameKey && intl?.messages?.[nameKey]) {
+  // A default board that still has its own name, as cboard.board.home has "home"
+  const isDefaultName = !name || nameKey?.split('.').pop() === name;
+  if (isDefaultName && nameKey && intl?.messages?.[nameKey]) {
     return intl.formatMessage({ id: nameKey });
   }
-  return '';
+  return name || '';
 };
 
 export const resolveTileLabel = (tile, intl) => {

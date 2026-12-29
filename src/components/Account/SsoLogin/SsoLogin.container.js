@@ -3,7 +3,7 @@ import PropTypes from 'prop-types';
 import { connect } from 'react-redux';
 import { FormattedMessage } from 'react-intl';
 import { v4 as uuidv4 } from 'uuid';
-import { login, logout } from '../Login/Login.actions';
+import API from '../../../api';
 import messages from './SsoLogin.messages';
 import {
   getAuthorizationUrl,
@@ -11,8 +11,7 @@ import {
   getLoginPath,
   readCallback
 } from './ssoFlow';
-import { isSigningOut } from './SsoLogin.actions';
-import { isLogged } from '../../App/App.selectors';
+import { isSigningOut, startSession } from './SsoLogin.actions';
 import { getTenantRealm } from '../../../tenant';
 import '../JwtSsoLogin/JwtSsoLogin.css';
 
@@ -24,9 +23,7 @@ const SIGNED_OUT = ['login_required', 'interaction_required'];
  */
 export class SsoLoginContainer extends React.Component {
   static propTypes = {
-    isLogged: PropTypes.bool,
-    login: PropTypes.func.isRequired,
-    logout: PropTypes.func.isRequired,
+    startSession: PropTypes.func.isRequired,
     history: PropTypes.object.isRequired,
     location: PropTypes.object.isRequired,
     redirect: PropTypes.func
@@ -60,10 +57,9 @@ export class SsoLoginContainer extends React.Component {
   }
 
   async finish(callback) {
-    const { isLogged, login, logout } = this.props;
-    if (isLogged) await logout();
+    const data = await API.oidcLogin('', callback);
     window.cboardSessionId = uuidv4();
-    await login({ email: '', password: callback }, 'oidcLogin');
+    await this.props.startSession(data);
   }
 
   render() {
@@ -97,13 +93,4 @@ export class SsoLoginContainer extends React.Component {
   }
 }
 
-const mapStateToProps = (state) => ({
-  isLogged: isLogged(state)
-});
-
-const mapDispatchToProps = {
-  login,
-  logout
-};
-
-export default connect(mapStateToProps, mapDispatchToProps)(SsoLoginContainer);
+export default connect(null, { startSession })(SsoLoginContainer);
