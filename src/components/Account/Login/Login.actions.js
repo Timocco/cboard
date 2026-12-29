@@ -43,7 +43,7 @@ export function login({ email, password }, type = 'local') {
       if (
         browserVoiceUri &&
         browserVoiceLanguage === appLanguage &&
-        uris.include(browserVoiceUri)
+        uris.includes(browserVoiceUri)
       ) {
         dispatch(changeVoice(browserVoiceUri, voiceLang));
         return;
@@ -56,7 +56,7 @@ export function login({ email, password }, type = 'local') {
           voice => voice.voiceURI === userVoiceUri
         )[0]?.voiceURI;
 
-        const userVoiceLanguage = userVoiceLang.substring(0, 2);
+        const userVoiceLanguage = userVoiceLang?.substring(0, 2);
 
         if (
           userVoiceUri &&
@@ -87,6 +87,9 @@ export function login({ email, password }, type = 'local') {
           break;
         case 'ssoLogin':
           apiMethod = 'ssoLogin';
+          break;
+        case 'oidcLogin':
+          apiMethod = 'oidcLogin';
           break;
         default:
           apiMethod = 'oAuthLogin';

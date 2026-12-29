@@ -12,6 +12,11 @@ import {
 import { getStore } from '../store';
 import { dataURLtoFile } from '../helpers';
 import { logout } from '../components/Account/Login/Login.actions.js';
+import {
+  getLastIssuer,
+  getLoginPath,
+  isTokenExpired
+} from '../components/Account/SsoLogin/ssoFlow';
 import { isAndroid } from '../cordova-util';
 
 const BASE_URL = API_URL;
@@ -63,8 +68,10 @@ class API {
               }
             );
           }
+          // An SSO session that ran out can be renewed without a password
+          const issuer = isTokenExpired(getAuthToken()) && getLastIssuer();
           getStore().dispatch(logout());
-          history.push('/login-signup/');
+          history.push(issuer ? getLoginPath(issuer) : '/login-signup/');
           window.location.reload();
         }
         return Promise.reject(error);
@@ -148,6 +155,21 @@ class API {
     const { data } = await this.axiosInstance.post('/user/login/jwt', {
       token: jwtToken
     });
+    return data;
+  }
+
+  async getOidcLogin(iss) {
+    const { data } = await this.axiosInstance.get('/user/login/oidc', {
+      params: { iss }
+    });
+    return data;
+  }
+
+  async oidcLogin(type, callback) {
+    const { data } = await this.axiosInstance.post(
+      '/user/login/oidc',
+      callback
+    );
     return data;
   }
 

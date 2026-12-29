@@ -16,6 +16,7 @@ import WelcomeScreen from '../WelcomeScreen';
 // import Analytics from '../Analytics';
 import './App.css';
 import JwtSsoLogin from '../Account/JwtSsoLogin';
+import SsoLogin from '../Account/SsoLogin';
 
 export class App extends Component {
   static propTypes = {
@@ -74,6 +75,13 @@ export class App extends Component {
           <Route path="/activate/:url" component={Activate} />
           <Route path="/reset/:userid/:url" component={ChangePassword} />
           <Route path="/sso/jwt/:token" component={JwtSsoLogin} />
+          <Route exact path="/sso/login" component={SsoLogin} key="login" />
+          <Route
+            exact
+            path="/sso/callback"
+            component={SsoLogin}
+            key="callback"
+          />
           <Route path="/login/:type/callback" component={OAuthLogin} />
           <Route path="/board/:id" component={BoardContainer} />
           {isDownloadingLang && (
