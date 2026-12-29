@@ -22,6 +22,8 @@ phases:
       - mv ./build ./build_stage
       # production, from the same code
       - REACT_APP_DEV_API_URL="https://api-cboard.restoreskills.com" npm run build
+      # They hold all of our source code. The bucket is public.
+      - find ./build ./build_stage -name '*.map' -delete
       # deployed by production_buildspec.yml once it is approved
       - tar -cf ./restoreskills-cboard-latest.tar ./build
   post_build:
