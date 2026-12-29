@@ -4059,5 +4059,11 @@
   "cboard.components.SsoLogin.loading": "Loading...",
   "cboard.components.SsoLogin.errorMessage": "An error has occurred...",
   "cboard.components.SsoLogin.signedOut": "You are signed out of RESTORE-Skills. Please sign in there, and open the communication board again.",
-  "cboard.components.SsoLogin.retry": "Try again"
+  "cboard.components.SsoLogin.retry": "Try again",
+  "cboard.components.GuestBoards.title": "Boards on this device will be removed",
+  "cboard.components.GuestBoards.description": "These boards were made or changed on this device without signing in. If you sign in, they are removed from this device and are not added to your account:",
+  "cboard.components.GuestBoards.keep": "To keep them, cancel and save them with Settings > Export. After signing in, add them with Settings > Import.",
+  "cboard.components.GuestBoards.more": "and {count} more",
+  "cboard.components.GuestBoards.cancel": "Cancel",
+  "cboard.components.GuestBoards.confirm": "Remove and sign in"
 }

@@ -4,6 +4,7 @@ import { connect } from 'react-redux';
 import { FormattedMessage } from 'react-intl';
 import { v4 as uuidv4 } from 'uuid';
 import API from '../../../api';
+import { SIGN_IN_CANCELLED } from '../GuestBoards/guestBoards';
 import messages from './SsoLogin.messages';
 import {
   getAuthorizationUrl,
@@ -51,6 +52,7 @@ export class SsoLoginContainer extends React.Component {
         if (!isSigningOut()) redirect(url);
       }
     } catch (error) {
+      if (error.code === SIGN_IN_CANCELLED) return history.replace('/');
       console.error('Single sign-on failed:', error.code || error.message);
       this.setState({ error });
     }

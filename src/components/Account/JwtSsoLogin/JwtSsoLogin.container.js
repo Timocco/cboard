@@ -4,6 +4,7 @@ import { connect } from 'react-redux';
 import { FormattedMessage } from 'react-intl';
 import { v4 as uuidv4 } from 'uuid';
 import { login, logout } from '../Login/Login.actions';
+import { SIGN_IN_CANCELLED } from '../GuestBoards/guestBoards';
 import messages from './JwtSsoLogin.messages';
 import { getUser } from '../../App/App.selectors';
 import './JwtSsoLogin.css';
@@ -29,6 +30,7 @@ export class JwtSsoLoginContainer extends React.Component {
       await login({ email: this.type, password: this.token }, this.type);
       history.replace('/');
     } catch (error) {
+      if (error.code === SIGN_IN_CANCELLED) return history.replace('/');
       this.setState({ hasErrors: true });
       setTimeout(() => history.replace('/'), 3000);
     }

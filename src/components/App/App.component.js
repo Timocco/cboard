@@ -18,6 +18,7 @@ import WelcomeScreen from '../WelcomeScreen';
 import AccessViewer from '../AccessViewer';
 import GazeSwitchProvider from '../../providers/GazeSwitchProvider';
 import './App.css';
+import GuestBoardsDialog from '../Account/GuestBoards';
 import JwtSsoLogin from '../Account/JwtSsoLogin';
 import SsoLogin from '../Account/SsoLogin';
 import { getTenantRealm } from '../../tenant';
@@ -99,6 +100,7 @@ export class App extends Component {
           />
           <Route component={NotFound} />
         </Switch>
+        <GuestBoardsDialog />
         <PremiumRequiredModal />
         <LoginRequiredModal />
         <OfflineNotificationModal />

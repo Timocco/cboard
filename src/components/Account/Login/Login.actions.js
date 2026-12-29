@@ -18,6 +18,10 @@ import {
 import { getVoiceURI } from '../../../i18n';
 import { isCordova, isElectron } from '../../../cordova-util';
 import tts from '../../../providers/SpeechProvider/tts';
+import {
+  confirmLosingGuestBoards,
+  SIGN_IN_CANCELLED
+} from '../GuestBoards/guestBoards';
 import { setWorkAccount } from '../SsoLogin/ssoFlow';
 import { appInsights } from '../../../appInsights';
 
@@ -182,6 +186,7 @@ export function login({ email, password, activatedData }, type = 'local') {
         loginData.communicators && loginData.communicators.length > 0;
       // What someone made on this device without signing in is not for the next person who signs in from work.
       const discardLocalChanges = hasRemoteCommunicators || isSso;
+      if (discardLocalChanges) await confirmLosingGuestBoards(getState());
 
       if (type === 'local') {
         dispatch(
@@ -198,6 +203,7 @@ export function login({ email, password, activatedData }, type = 'local') {
       dispatch(loginSuccess({ ...loginData, discardLocalChanges }));
       await setAVoice({ loginData, dispatch, getState });
     } catch (e) {
+      if (e.code === SIGN_IN_CANCELLED) return Promise.reject(e);
       console.error(e);
       if (e.response != null) {
         return Promise.reject(e.response.data);

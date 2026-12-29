@@ -13,6 +13,7 @@ import { TextField } from '../../UI/FormItems';
 import LoadingIcon from '../../UI/LoadingIcon';
 import validationSchema from './validationSchema';
 import { login } from './Login.actions';
+import { SIGN_IN_CANCELLED } from '../GuestBoards/guestBoards';
 import messages from './Login.messages';
 import './Login.css';
 import PasswordTextField from '../../UI/FormItems/PasswordTextField';
@@ -46,7 +47,7 @@ export function Login({
     try {
       await login(values);
     } catch (loginStatus) {
-      setLoginStatus(loginStatus);
+      if (loginStatus.code !== SIGN_IN_CANCELLED) setLoginStatus(loginStatus);
       setIsLogging(false);
     }
   };
