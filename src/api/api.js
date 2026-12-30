@@ -72,6 +72,12 @@ const getAuthToken = () => {
   return userData.authToken || null;
 };
 
+// A refusal can arrive after the session was renewed. It says nothing about the new one.
+const isOfEarlierSession = ({ headers }) => {
+  const sent = headers?.Authorization;
+  return !!sent && sent !== `Bearer ${getAuthToken()}`;
+};
+
 const getQueryParameters = (obj = {}) => {
   return Object.keys(obj)
     .map((k) => `${encodeURIComponent(k)}=${encodeURIComponent(obj[k])}`)
@@ -91,7 +97,8 @@ class API {
           error.response?.status === 403 &&
           !isLogoutInFlight &&
           isLogged(getStore().getState()) &&
-          this.isCboardApiRequest(error.config)
+          this.isCboardApiRequest(error.config) &&
+          !isOfEarlierSession(error.config)
         ) {
           isLogoutInFlight = true;
           let logoutDone;

@@ -190,6 +190,18 @@ describe('API response interceptor on 403', () => {
       expect(history.push).toHaveBeenCalledWith('/login-signup/');
     });
 
+    it('keeps the session when an earlier one is refused after a renewal', async () => {
+      logins();
+      addLocalBoard();
+      actions = [];
+      forbidden = () => true;
+      const headers = { Authorization: 'Bearer before the renewal' };
+      await API.axiosInstance.get('/user', { headers }).catch(() => {});
+      await flush();
+      expect(errorsByUrl).toHaveLength(1);
+      expectSessionIntact();
+    });
+
     it('logs out on an absolute URL starting with API_URL', async () => {
       logins();
       forbidden = (c, url) => url === `${API_URL}user`;
