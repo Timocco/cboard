@@ -72,6 +72,9 @@ const config = defineConfig({
 
   testDir: './tests',
 
+  /* They have their own configuration: playwright.restore.config.js */
+  testIgnore: 'restore/**',
+
   /* Balanced timeout settings */
   timeout: 60 * 1000, // Increased test timeout for slower browsers,
 

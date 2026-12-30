@@ -140,6 +140,8 @@
     "encrypt:prod": "./scripts/encrypt-private.sh prod",
     "translations:pull": "node ./scripts/crowdin-fetch-latest.js",
     "translations:push": "node ./scripts/crowdin-push-changes.js",
+    "test:signin": "playwright test --config=playwright.restore.config.js",
+    "test:signin:watch": "SLOW=700 playwright test --config=playwright.restore.config.js --headed --workers=1",
     "test:e2e-browserstack": "browserstack-node-sdk playwright test"
   },
   "funding": {
