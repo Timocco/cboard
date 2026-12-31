@@ -7,6 +7,7 @@ import API from '../../../api';
 import { SIGN_IN_CANCELLED } from '../GuestBoards/guestBoards';
 import messages from './SsoLogin.messages';
 import {
+  forgetOrganization,
   getAuthorizationUrl,
   getLastIssuer,
   getLoginPath,
@@ -44,9 +45,10 @@ export class SsoLoginContainer extends React.Component {
         await this.finish(callback);
         history.replace(returnTo || '/');
       } else {
-        const iss = new URLSearchParams(location.search).get('iss');
+        const params = new URLSearchParams(location.search);
         const url = await getAuthorizationUrl({
-          iss,
+          iss: params.get('iss'),
+          organization: params.get('org'),
           returnTo: location.state?.returnTo
         });
         if (!isSigningOut()) redirect(url);
@@ -59,7 +61,13 @@ export class SsoLoginContainer extends React.Component {
   }
 
   async finish(callback) {
-    const data = await API.oidcLogin('', callback);
+    let data;
+    try {
+      data = await API.oidcLogin('', callback);
+    } catch (error) {
+      if (error.response?.status === 401) forgetOrganization();
+      throw error;
+    }
     window.cboardSessionId = uuidv4();
     await this.props.startSession(data);
   }
@@ -74,10 +82,8 @@ export class SsoLoginContainer extends React.Component {
       );
     }
     const signedOut = SIGNED_OUT.includes(error.code);
-    const iss =
-      getTenantRealm() ||
-      new URLSearchParams(this.props.location.search).get('iss') ||
-      getLastIssuer();
+    const params = new URLSearchParams(this.props.location.search);
+    const iss = getTenantRealm() || params.get('iss') || getLastIssuer();
     return (
       <div className="JwtSsoContainer">
         <p>
@@ -86,7 +92,10 @@ export class SsoLoginContainer extends React.Component {
           />
         </p>
         {iss && (
-          <a href={getLoginPath(iss)} style={{ color: 'inherit' }}>
+          <a
+            href={getLoginPath(iss, params.get('org'))}
+            style={{ color: 'inherit' }}
+          >
             <FormattedMessage {...messages.retry} />
           </a>
         )}

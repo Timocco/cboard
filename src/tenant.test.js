@@ -8,6 +8,10 @@ describe('tenant', () => {
     ['ecorp-cboard.restoreskills.com', 'ecorp'],
     ['ecorp-cboard.stage.restoreskills.com', 'ecorp'],
     ['ecorp-cboard.localhost', 'ecorp'],
+    ['customer-one-cboard.restoreskills.com', 'customer-one'],
+    ['reliant-sandbox-cboard.stage.restoreskills.com', 'reliant-sandbox'],
+    ['big-customer-one-cboard.restoreskills.com', 'big-customer-one'],
+    ['ecorp-portal.restoreskills.com', null],
     ['cboard.restoreskills.com', null],
     ['cboard.stage.restoreskills.com', null],
     ['cboard.my-domain.com', null],
@@ -29,5 +33,11 @@ describe('tenant', () => {
     takeRealmFromPath(history, 'localhost');
     expect(history.location.pathname).toBe('/');
     expect(getTenantRealm('localhost')).toBe('ecorp');
+
+    takeRealmFromPath(
+      createMemoryHistory({ initialEntries: ['/customer-one'] }),
+      'localhost'
+    );
+    expect(getTenantRealm('localhost')).toBe('customer-one');
   });
 });

@@ -21,7 +21,7 @@ export function getTenantRealm(
   storage = window.localStorage
 ) {
   if (isLocalhost(hostname)) return storage.getItem(REALM_KEY) || null;
-  const [, realm] = /^([^.-]+)-[^.]*\./.exec(hostname) || [];
+  const [, realm] = /^([^.]+)-cboard\./.exec(hostname) || [];
   return realm || null;
 }
 
@@ -32,7 +32,7 @@ export function takeRealmFromPath(
 ) {
   if (!isLocalhost(hostname)) return;
   const [, realm, rest] = /^\/([^/]*)(.*)$/.exec(history.location.pathname);
-  if (ROUTES.includes(realm) || !/^[a-z0-9_]+$/i.test(realm)) return;
+  if (ROUTES.includes(realm) || !/^[a-z0-9_-]+$/i.test(realm)) return;
   window.localStorage.setItem(REALM_KEY, realm);
   history.replace(rest || '/');
 }

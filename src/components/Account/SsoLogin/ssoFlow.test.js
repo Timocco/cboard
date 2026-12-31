@@ -8,7 +8,8 @@ import {
   getLogoutUrl,
   isTokenExpired,
   readCallback,
-  setIdToken
+  setIdToken,
+  setWorkAccount
 } from './ssoFlow';
 
 rs.mock('../../../api', () => ({
@@ -73,6 +74,34 @@ describe('ssoFlow', () => {
     );
     // only once
     expect(() => readCallback('?code=c1&state=')).toThrow('invalid_state');
+  });
+
+  it('keeps the chosen organization, also for signing in again', async () => {
+    const signIn = async (options) => {
+      const state = (await start(options)).get('state');
+      return readCallback(`?code=c1&state=${state}`).callback.organization;
+    };
+    expect(await signIn({ iss: ISS })).toBe(undefined);
+    expect(await signIn({ iss: ISS, organization: 'Clinic B' })).toBe(
+      'Clinic B'
+    );
+    expect(await signIn({ iss: ISS })).toBe('Clinic B');
+    expect(await signIn({ iss: ISS, organization: 'Clinic A' })).toBe(
+      'Clinic A'
+    );
+    expect(getLoginPath(ISS, 'Clinic A')).toMatch(/&org=Clinic\+A$/);
+
+    // That of one issuer means nothing at another
+    API.getOidcLogin.mockResolvedValue({
+      iss: 'https://api.example.test',
+      authorizationEndpoint: 'https://api.example.test/auth'
+    });
+    expect(await signIn({ iss: 'https://api.example.test' })).toBe(undefined);
+
+    const other = { iss: 'https://api.example.test' };
+    await signIn({ ...other, organization: 'Clinic C' });
+    setWorkAccount(false);
+    expect(await signIn(other)).toBe(undefined);
   });
 
   it('refuses a callback that this tab did not ask for', async () => {

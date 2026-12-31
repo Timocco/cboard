@@ -6,6 +6,7 @@ import { getTenantRealm } from '../../../tenant';
 
 const PENDING_KEY = 'cboard.sso.pending';
 const ISSUER_KEY = 'cboard.sso.issuer';
+const ORGANIZATION_KEY = 'cboard.sso.organization';
 const ID_TOKEN_KEY = 'cboard.sso.idToken';
 const WORK_ACCOUNT_KEY = 'cboard.sso.workAccount';
 const CALLBACK_PATH = '/sso/callback';
@@ -31,15 +32,25 @@ const randomString = () =>
   base64Url(window.crypto.getRandomValues(new Uint8Array(32)));
 
 // On a tenant's address there is only one place to sign in
-export function getLoginPath(iss) {
-  return getTenantRealm()
-    ? '/sso/login'
-    : `/sso/login?iss=${encodeURIComponent(iss)}`;
+export function getLoginPath(iss, organization) {
+  const params = new URLSearchParams();
+  if (!getTenantRealm()) params.set('iss', iss);
+  if (organization) params.set('org', organization);
+  const query = params.toString();
+  return query ? `/sso/login?${query}` : '/sso/login';
 }
 
 // The issuer that this browser last signed in with, to go back to when the session ends
 export function getLastIssuer() {
   return window.localStorage.getItem(ISSUER_KEY);
+}
+
+// The organization that someone who is in several chose in the RESTORE-Skills app, for signing in again at the same
+// issuer. Without one, the API takes the first organization in their Keycloak token, as that app does.
+function getLastOrganization(iss) {
+  return iss === getLastIssuer()
+    ? window.localStorage.getItem(ORGANIZATION_KEY)
+    : null;
 }
 
 // Signed in through RESTORE-Skills or the tenant. Deleting the CBoard account would only lose the boards, because the
@@ -49,7 +60,10 @@ export const hasWorkAccount = () =>
 
 export function setWorkAccount(isWorkAccount) {
   if (isWorkAccount) window.localStorage.setItem(WORK_ACCOUNT_KEY, 'true');
-  else window.localStorage.removeItem(WORK_ACCOUNT_KEY);
+  else {
+    window.localStorage.removeItem(WORK_ACCOUNT_KEY);
+    forgetOrganization();
+  }
 }
 
 export function isTokenExpired(token) {
@@ -61,11 +75,23 @@ export function isTokenExpired(token) {
   }
 }
 
-async function startLogin({ iss, realm, callbackPath, isSilent }) {
+// The next one here may be somebody else, who is not in it
+export function forgetOrganization() {
+  window.localStorage.removeItem(ORGANIZATION_KEY);
+}
+
+async function startLogin({
+  iss,
+  realm,
+  organization,
+  callbackPath,
+  isSilent
+}) {
   if (!iss && !realm) throw new SsoError('missing_issuer');
   const options = await API.getOidcLogin(realm ? { realm } : { iss });
   const pending = {
     iss: options.iss,
+    organization: organization || getLastOrganization(options.iss) || undefined,
     state: randomString(),
     nonce: randomString(),
     codeVerifier: randomString(),
@@ -91,9 +117,14 @@ async function startLogin({ iss, realm, callbackPath, isSilent }) {
   return { url: url.toString(), pending };
 }
 
-export async function getAuthorizationUrl({ iss, returnTo = '/' }) {
+export async function getAuthorizationUrl({
+  iss,
+  organization,
+  returnTo = '/'
+}) {
   const { url, pending } = await startLogin({
     iss,
+    organization,
     realm: getTenantRealm(),
     callbackPath: CALLBACK_PATH,
     // Inside the RESTORE-Skills app there is no room for a login page, and Keycloak does not allow it.
@@ -118,8 +149,15 @@ function readAnswer(search, pending) {
   if (!params.get('code')) {
     throw new SsoError(params.get('error') || 'missing_code');
   }
-  const { iss, nonce, codeVerifier, redirectUri } = pending;
-  return { iss, nonce, codeVerifier, redirectUri, code: params.get('code') };
+  const { iss, organization, nonce, codeVerifier, redirectUri } = pending;
+  return {
+    iss,
+    organization,
+    nonce,
+    codeVerifier,
+    redirectUri,
+    code: params.get('code')
+  };
 }
 
 // What the API needs to finish the sign-in that this browser tab started, and where to go then
@@ -130,6 +168,11 @@ export function readCallback(search) {
   window.sessionStorage.removeItem(PENDING_KEY);
   const callback = readAnswer(search, pending);
   window.localStorage.setItem(ISSUER_KEY, pending.iss);
+  if (pending.organization) {
+    window.localStorage.setItem(ORGANIZATION_KEY, pending.organization);
+  } else {
+    forgetOrganization();
+  }
   return { callback, returnTo: pending.returnTo };
 }
 
@@ -179,6 +222,7 @@ export function setIdToken(idToken) {
 
 // Where to end the session at the tenant's Keycloak, or null if this is not a tenant's address
 export async function getLogoutUrl() {
+  forgetOrganization();
   const realm = getTenantRealm();
   if (!realm) return null;
   const { endSessionEndpoint, clientId } = await API.getOidcLogin({ realm });
