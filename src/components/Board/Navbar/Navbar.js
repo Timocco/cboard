@@ -2,18 +2,15 @@ import React from 'react';
 import PropTypes from 'prop-types';
 import { Link, withRouter } from 'react-router-dom';
 import classNames from 'classnames';
-import isMobile from 'ismobilejs';
 import { Scannable } from 'react-scannable';
 import { IconButton } from '@material-ui/core';
 import ScannerDeactivateIcon from '@material-ui/icons/ExploreOff';
-
 import BoardShare from '../BoardShare';
 import FullScreenButton from '../../UI/FullScreenButton';
 import PrintBoardButton from '../../UI/PrintBoardButton';
 import UserIcon from '../../UI/UserIcon';
 import LockToggle from '../../UI/LockToggle';
 import BackButton from '../../UI/BackButton';
-//import AnalyticsButton from '../../UI/AnalyticsButton';
 import HelpButton from '../../UI/HelpButton';
 import SettingsButton from '../../UI/SettingsButton';
 import messages from '../Board.messages';
@@ -59,13 +56,13 @@ export class Navbar extends React.Component {
     }
   };
 
-  onScannableFocus = property => () => {
+  onScannableFocus = (property) => () => {
     if (!this.state[property]) {
       this.setState({ [property]: true });
     }
   };
 
-  onScannableBlur = property => () => {
+  onScannableBlur = (property) => () => {
     if (this.state[property]) {
       this.setState({ [property]: false });
     }
@@ -133,17 +130,12 @@ export class Navbar extends React.Component {
                 this.state.deactivateScannerButton ? 'scanner__focused' : ''
               }
             >
-              <Scannable
-                onFocus={this.onScannableFocus('deactivateScannerButton')}
-                onBlur={this.onScannableBlur('deactivateScannerButton')}
+              <IconButton
+                className="Navbar__deactivateScanner"
+                onClick={onDeactivateScannerClick}
               >
-                <IconButton
-                  className="Navbar__deactivateScanner"
-                  onClick={onDeactivateScannerClick}
-                >
-                  <ScannerDeactivateIcon />
-                </IconButton>
-              </Scannable>
+                <ScannerDeactivateIcon />
+              </IconButton>
             </div>
           )}
           {!isLocked && <HelpButton component={Link} to="/settings/help" />}
@@ -152,10 +144,7 @@ export class Navbar extends React.Component {
           {!isLocked && (
             <React.Fragment>
               <PrintBoardButton />
-              {!isMobile.any && <FullScreenButton />}
-              {/*isLogged && !isCordova() && (
-                <AnalyticsButton component={Link} to="/analytics" />
-              )*/}
+              {!isCordova() && <FullScreenButton />}
               <SettingsButton component={Link} to="/settings" />
               <BoardShare
                 label={intl.formatMessage(messages.share)}

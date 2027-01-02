@@ -36,14 +36,21 @@ const userData = {
   id: '5bcfa4ed494b20000f8ab98b',
   lastlogin: '2018-10-23T22:47:09.367Z',
   locale: 'en-US',
-  name: 'martin bedouret'
+  name: 'martin bedouret',
+  settings: {
+    speech: {
+      lang: 'en-GB',
+      voiceURI:
+        'urn:moz-tts:sapi:Microsoft Hazel Desktop - English (Great Britain)?en-GB'
+    }
+  }
 };
 
 class API {
   login(email, password) {
     return new Promise((resolve, reject) => {
       if (email === 'error') {
-        reject(new Error({ message: 'not found' }));
+        reject(new Error('not found'));
       } else {
         resolve(userData);
       }
@@ -59,17 +66,31 @@ class API {
   }) {
     return new Promise((resolve, reject) => {
       if (search === 'error') {
-        reject(new Error({ message: 'not found' }));
+        reject(new Error('not found'));
       } else {
         resolve(mockBoard);
       }
     });
   }
 
+  getBoardsByIds(ids = []) {
+    return Promise.resolve({
+      total: ids.length,
+      data: ids.map((id) => ({ ...mockBoard, id }))
+    });
+  }
+
+  getBoardsSync() {
+    return Promise.resolve({
+      total: 1,
+      data: [{ id: mockBoard.id, lastEdited: mockBoard.lastEdited }]
+    });
+  }
+
   createBoard(board) {
     return new Promise((resolve, reject) => {
       if (board.hasOwnProperty('error')) {
-        reject(new Error({ message: 'not found' }));
+        reject(new Error('not found'));
       } else {
         resolve(mockBoard);
       }
@@ -79,7 +100,7 @@ class API {
   updateBoard(board) {
     return new Promise((resolve, reject) => {
       if (board.hasOwnProperty('error')) {
-        reject(new Error({ message: 'not found' }));
+        reject(new Error('not found'));
       } else {
         resolve(mockBoard);
       }
@@ -89,7 +110,7 @@ class API {
   deleteBoard(boardId) {
     return new Promise((resolve, reject) => {
       if (boardId === 'error') {
-        reject(new Error({ message: 'not found' }));
+        reject(new Error('not found'));
       } else {
         resolve(mockBoard);
       }
@@ -99,34 +120,23 @@ class API {
   uploadFile(file, filename) {
     return new Promise((resolve, reject) => {
       if (file === 'error') {
-        reject(new Error({ message: 'not found' }));
+        reject(new Error('not found'));
       } else {
         resolve('test');
       }
     });
   }
+
+  async uploadBoardLocalMedia(board) {
+    return { board, hadFailure: false };
+  }
+
   async arasaacPictogramsSearch(locale, searchText) {
     return [];
   }
 
   oAuthLogin(type, query) {
-    return new Promise((resolve, reject) => {
-      if (email === 'error') {
-        reject(new Error({ message: 'not found' }));
-      } else {
-        resolve(userData);
-      }
-    });
-  }
-
-  async getBoards({
-    page = 1,
-    limit = 10,
-    offset = 0,
-    sort = '-_id',
-    search = ''
-  } = {}) {
-    return mockBoard;
+    return Promise.resolve(userData);
   }
 
   async getCommunicators({

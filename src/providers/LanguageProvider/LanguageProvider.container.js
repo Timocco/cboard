@@ -4,9 +4,12 @@ import { connect } from 'react-redux';
 import { IntlProvider } from 'react-intl';
 
 import { DEFAULT_LANG } from '../../components/App/App.constants';
-import { changeLang, setLangs } from './LanguageProvider.actions';
+import { changeLang } from './LanguageProvider.actions';
+import { getDir } from './LanguageProvider.reducer';
 import { showNotification } from '../../components/Notifications/Notifications.actions';
 import { importTranslation } from '../../i18n';
+
+export const LoadedLanguageContext = React.createContext(null);
 
 export class LanguageProvider extends Component {
   static propTypes = {
@@ -14,20 +17,15 @@ export class LanguageProvider extends Component {
      * Active language
      */
     lang: PropTypes.string.isRequired,
-    /**
-     * Platform supported languages
-     */
-    platformLangs: PropTypes.array,
     children: PropTypes.node.isRequired
   };
 
-  static defaultProps = {
-    platformLangs: []
-  };
-
   state = {
+    loadedLanguage: null,
     messages: null
   };
+
+  latestRequestId = 0;
 
   componentDidMount() {
     const { lang } = this.props;
@@ -45,24 +43,30 @@ export class LanguageProvider extends Component {
     }
   }
 
-  fetchMessages(lang) {
-    const {
-      platformLangs,
-      changeLang,
-      setLangs,
-      showNotification
-    } = this.props;
+  componentWillUnmount() {
+    this.latestRequestId += 1;
+  }
 
-    //reset state. This is necessary due that messages is a file import
-    this.setState({ messages: null });
+  fetchMessages(lang) {
+    const { changeLang, showNotification } = this.props;
+    const requestId = ++this.latestRequestId;
 
     importTranslation(lang)
-      .then(messages => {
-        this.setState({ messages });
+      .then((messages) => {
+        if (requestId !== this.latestRequestId) {
+          return;
+        }
+        this.setState({
+          loadedLanguage: {
+            lang,
+            dir: getDir(lang)
+          },
+          messages
+        });
       })
       .catch(() => {
-        if (!platformLangs.includes(DEFAULT_LANG)) {
-          setLangs(platformLangs.push(DEFAULT_LANG));
+        if (requestId !== this.latestRequestId) {
+          return;
         }
         changeLang(DEFAULT_LANG);
         showNotification(`A ${lang} translation was not found!.
@@ -71,34 +75,36 @@ export class LanguageProvider extends Component {
   }
 
   render() {
-    const { lang, children } = this.props;
+    const { children } = this.props;
+    const { loadedLanguage, messages } = this.state;
 
-    const locale = lang.slice(0, 2);
-
-    if (!this.state.messages) {
+    if (!loadedLanguage || !messages) {
       return null;
     }
 
+    const locale = loadedLanguage.lang.slice(0, 2);
+
     return (
-      <IntlProvider locale={locale} key={locale} messages={this.state.messages}>
-        {React.Children.only(children)}
-      </IntlProvider>
+      <LoadedLanguageContext.Provider value={loadedLanguage}>
+        <IntlProvider
+          locale={locale}
+          key={loadedLanguage.lang}
+          messages={messages}
+        >
+          {React.Children.only(children)}
+        </IntlProvider>
+      </LoadedLanguageContext.Provider>
     );
   }
 }
 
-const mapStateToProps = state => ({
-  lang: state.language.lang,
-  platformLangs: state.speech.langs
+const mapStateToProps = (state) => ({
+  lang: state.language.lang
 });
 
 const mapDispatchToProps = {
   changeLang,
-  setLangs,
   showNotification
 };
 
-export default connect(
-  mapStateToProps,
-  mapDispatchToProps
-)(LanguageProvider);
+export default connect(mapStateToProps, mapDispatchToProps)(LanguageProvider);

@@ -44,13 +44,13 @@ function DownloadingLangErrorDialog(props) {
     if (reason === 'backdropClick') {
       return false;
     }
-    onclose();
+    onClose();
   };
 
   return (
     <Dialog
       onClose={handleClose}
-      aria-labelledby="simple-dialog-title"
+      aria-labelledby="alert-dialog-title"
       open={open}
     >
       <DialogTitle id="alert-dialog-title">
@@ -61,8 +61,8 @@ function DownloadingLangErrorDialog(props) {
           {ttsError
             ? intl.formatMessage(messages.ttsErrorAlert)
             : firstClick
-            ? intl.formatMessage(messages.searchVoiceAlert)
-            : intl.formatMessage(messages.langErrorAlert)}
+              ? intl.formatMessage(messages.searchVoiceAlert)
+              : intl.formatMessage(messages.langErrorAlert)}
         </DialogContentText>
         {continueOnline && (
           <DialogContentText id="continue-online-description">

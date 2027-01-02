@@ -2,9 +2,9 @@ const boards = require('./src/api/boards.json');
 
 function mapImagesToGlobs(boards, globPrefix) {
   let globs = [];
-  Object.keys(boards).forEach(boardId => {
+  Object.keys(boards).forEach((boardId) => {
     const tiles = boards[boardId].tiles;
-    Object.keys(tiles).forEach(tileId => {
+    Object.keys(tiles).forEach((tileId) => {
       if (tiles[tileId].image) {
         const glob = globPrefix + tiles[tileId].image;
         if (globs.indexOf(glob) >= 0) {
@@ -14,11 +14,6 @@ function mapImagesToGlobs(boards, globPrefix) {
       }
     });
   });
-  console.log(
-    globs.forEach(glob => {
-      console.log(glob);
-    })
-  );
   return globs;
 }
 
@@ -32,7 +27,7 @@ module.exports = {
     'build/static/**/!(*map*)',
     ...boardImages
   ],
-  maximumFileSizeToCacheInBytes: 4194304,
+  maximumFileSizeToCacheInBytes: 8 * 1024 * 1024, // 8 MB
   runtimeCaching: [
     {
       urlPattern: /\/symbols\/mulberry/,
@@ -62,10 +57,12 @@ module.exports = {
       }
     }
   ],
+  navigateFallback: '/index.html',
+  // Keycloak answers to this page, and it is not part of the app
+  navigateFallbackWhitelist: [/^(?!\/silent-check-sso\.html)/],
   dontCacheBustUrlsMatching: /\.\w{8}\./,
   dynamicUrlToDependencies: {
     '/': ['build/index.html']
   },
-  navigateFallback: '/',
   swFilePath: 'build/service-worker.js'
 };

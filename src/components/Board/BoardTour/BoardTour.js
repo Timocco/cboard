@@ -6,6 +6,9 @@ import Joyride, { STATUS } from 'react-joyride';
 import messages from './../Board.messages';
 import './../Board.css';
 
+import DefaultBoardsGallery from '../../Communicator/CommunicatorToolbar/DefaultBoardSelector/DefaultBoardsGallery';
+import { useJoyrideStyles } from '../../UI/Joyride/joyrideStyles';
+
 const propTypes = {
   isRootBoardTourEnabled: PropTypes.bool,
   isUnlockedTourEnabled: PropTypes.bool,
@@ -13,14 +16,19 @@ const propTypes = {
   disableTour: PropTypes.func.isRequired
 };
 
-const joyRideStyles = {
-  options: {
-    arrowColor: '#eee',
-    backgroundColor: '#eee',
-    primaryColor: '#aa00ff',
-    textColor: '#333',
-    width: 500,
-    zIndex: 1000
+const mobileLockedHelpStepStyles = {
+  tooltip: {
+    width: '90vw',
+    maxWidth: 700,
+    maxHeight: '95vh',
+    display: 'flex',
+    flexDirection: 'column'
+  },
+  tooltipContainer: {
+    overflowY: 'auto'
+  },
+  tooltipContent: {
+    padding: 0
   }
 };
 
@@ -28,8 +36,13 @@ function BoardTour({
   isRootBoardTourEnabled,
   isUnlockedTourEnabled,
   isLocked,
-  disableTour
+  disableTour,
+  intl,
+  onDefaultBoardOptionClick
 }) {
+  const joyRideStyles = useJoyrideStyles({
+    options: { zIndex: 1000 }
+  });
   const unlockedHelpSteps = [
     {
       target: 'body',
@@ -70,6 +83,13 @@ function BoardTour({
       hideCloseButton: true,
       target: '.edit__communicator',
       content: <FormattedMessage {...messages.walkthroughBuildCommunicator} />
+    },
+    {
+      hideCloseButton: true,
+      target: '.default__boards__selector',
+      content: (
+        <FormattedMessage {...messages.walkthroughDefaultBoardsSelector} />
+      )
     }
   ];
 
@@ -78,10 +98,20 @@ function BoardTour({
       target: 'body',
       placement: 'center',
       hideCloseButton: true,
+      styles: mobileLockedHelpStepStyles,
       content: (
-        <h2>
-          <FormattedMessage {...messages.walkthroughWelcome} />
-        </h2>
+        <>
+          <h2>
+            <FormattedMessage {...messages.walkthroughWelcome} />
+          </h2>
+          <p>
+            <FormattedMessage {...messages.walkthroughChooseABoard} />
+          </p>
+          <DefaultBoardsGallery
+            intl={intl}
+            onOptionClick={onDefaultBoardOptionClick}
+          />
+        </>
       )
     },
     {
@@ -94,7 +124,7 @@ function BoardTour({
     <div>
       {isLocked && isRootBoardTourEnabled && (
         <Joyride
-          callback={data => {
+          callback={(data) => {
             const { status } = data;
             if ([STATUS.FINISHED, STATUS.SKIPPED].includes(status)) {
               if (isRootBoardTourEnabled) {
@@ -119,7 +149,7 @@ function BoardTour({
       )}
       {!isLocked && isUnlockedTourEnabled && (
         <Joyride
-          callback={data => {
+          callback={(data) => {
             const { status } = data;
             if ([STATUS.FINISHED, STATUS.SKIPPED].includes(status)) {
               if (isUnlockedTourEnabled) {

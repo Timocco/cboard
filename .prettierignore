@@ -1,0 +1,23 @@
+# Dependencies, build artifacts, and tool output
+node_modules/
+build/
+coverage/
+.husky/_/
+log/
+test-results/
+playwright-report/
+blob-report/
+
+# Local folders that aren't project source
+/.claude/
+/.private/
+/audit/
+
+# Generated or third-party content
+package-lock.json
+.agents/skills/
+public/ogv/
+public/symbols/
+src/vfs_fonts.js
+src/translations/
+**/*.snap

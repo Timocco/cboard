@@ -2,7 +2,7 @@ import React, { PureComponent } from 'react';
 import PropTypes from 'prop-types';
 import { connect } from 'react-redux';
 
-import { logout } from '../../Account/Login/Login.actions';
+import { signOut } from '../../Account/SsoLogin/SsoLogin.actions';
 import { updateUserData } from '../../App/App.actions';
 import People from './People.component';
 import { getUser, isLogged } from '../../App/App.selectors';
@@ -21,7 +21,7 @@ export class PeopleContainer extends PureComponent {
     birthdate: this.props.user.birthdate
   };
 
-  handleChange = name => event => {
+  handleChange = (name) => (event) => {
     this.setState({
       ...this.state,
       [name]: event.target.value
@@ -49,14 +49,12 @@ export class PeopleContainer extends PureComponent {
 
   handleLogout = () => {
     if (isAndroid()) {
-      window.plugins.googleplus.disconnect(function(msg) {
-        console.log('disconnect google msg' + msg);
-      });
+      window.FirebasePlugin.unregister();
       window.facebookConnectPlugin.logout(
-        function(msg) {
+        function (msg) {
           console.log('disconnect facebook msg' + msg);
         },
-        function(msg) {
+        function (msg) {
           console.log('error facebook disconnect msg' + msg);
         }
       );
@@ -64,8 +62,19 @@ export class PeopleContainer extends PureComponent {
     this.props.logout();
   };
 
+  handleDeleteAccount = async () => {
+    try {
+      const data = await API.deleteAccount();
+      this.handleLogout();
+      this.props.history.push('/login-signup/');
+      return data;
+    } catch (error) {
+      throw Error(error);
+    }
+  };
+
   render() {
-    const { history } = this.props;
+    const { history, location } = this.props;
 
     return (
       <People
@@ -75,24 +84,37 @@ export class PeopleContainer extends PureComponent {
         name={this.state.name}
         email={this.state.email}
         birthdate={this.state.birthdate}
+        location={location}
         onChangePeople={this.handleChange}
         onSubmitPeople={this.handleSubmit}
+        onDeleteAccount={this.handleDeleteAccount}
       />
     );
   }
 }
 
-const mapStateToProps = state => ({
-  isLogged: isLogged(state),
-  user: getUser(state)
-});
+const mapStateToProps = (state) => {
+  const userIsLogged = isLogged(state);
+  const user = getUser(state);
+  const location = userIsLogged
+    ? {
+        country: user?.location?.country,
+        countryCode: user?.location?.countryCode
+      }
+    : {
+        country: state.app.unloggedUserLocation?.country,
+        countryCode: state.app.unloggedUserLocation?.countryCode
+      };
+  return {
+    isLogged: userIsLogged,
+    user: user,
+    location: location
+  };
+};
 
 const mapDispatchToProps = {
-  logout: logout,
+  logout: signOut,
   updateUserData: updateUserData
 };
 
-export default connect(
-  mapStateToProps,
-  mapDispatchToProps
-)(PeopleContainer);
+export default connect(mapStateToProps, mapDispatchToProps)(PeopleContainer);

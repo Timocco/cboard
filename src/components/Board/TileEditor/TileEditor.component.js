@@ -17,6 +17,7 @@ import KeyboardArrowLeftIcon from '@material-ui/icons/KeyboardArrowLeft';
 import Select from '@material-ui/core/Select';
 import MenuItem from '@material-ui/core/MenuItem';
 import InputLabel from '@material-ui/core/InputLabel';
+import CircularProgress from '@material-ui/core/CircularProgress';
 
 import messages from './TileEditor.messages';
 import SymbolSearch from '../SymbolSearch';
@@ -34,8 +35,18 @@ import EditIcon from '@material-ui/icons/Edit';
 import ImageEditor from '../ImageEditor';
 
 import API from '../../../api';
-import { isAndroid, writeCvaFile } from '../../../cordova-util';
-
+import {
+  isAndroid,
+  isCordova,
+  requestCvaPermissions
+} from '../../../cordova-util';
+import { blobToBase64, resolveBoardName } from '../../../helpers';
+import PremiumFeature from '../../PremiumFeature';
+import LoadBoardEditor from './LoadBoardEditor/LoadBoardEditor';
+import { Typography } from '@material-ui/core';
+import { LostedFolderForLoadBoardAlert } from './LostedFolderForLoadBoardAlert';
+import { isLocalBoard } from '../Board.utils';
+const NONE_VALUE = 'none';
 export class TileEditor extends Component {
   static propTypes = {
     /**
@@ -63,7 +74,11 @@ export class TileEditor extends Component {
      */
     onAddSubmit: PropTypes.func.isRequired,
     boards: PropTypes.array,
-    userData: PropTypes.object
+    userData: PropTypes.object,
+    folders: PropTypes.array,
+    onAddApiBoard: PropTypes.func,
+    isSymbolSearchTourEnabled: PropTypes.bool,
+    disableTour: PropTypes.func
   };
 
   static defaultProps = {
@@ -101,7 +116,8 @@ export class TileEditor extends Component {
       tile: this.defaultTile,
       linkedBoard: '',
       imageUploadedData: [],
-      isEditImageBtnActive: false
+      isEditImageBtnActive: false,
+      isLoading: false
     };
 
     this.defaultimageUploadedData = {
@@ -110,19 +126,57 @@ export class TileEditor extends Component {
       blobHQ: null,
       blob: null
     };
+
+    this.objectUrls = new Map();
   }
+
+  componentWillUnmount() {
+    this.revokeAllObjectUrls();
+  }
+
+  getObjectUrl = (blob) => {
+    if (!blob) return '';
+    if (!this.objectUrls.has(blob)) {
+      this.objectUrls.set(blob, URL.createObjectURL(blob));
+    }
+    return this.objectUrls.get(blob);
+  };
+
+  revokeObjectUrl = (blob) => {
+    if (!blob || !this.objectUrls.has(blob)) return;
+    URL.revokeObjectURL(this.objectUrls.get(blob));
+    this.objectUrls.delete(blob);
+  };
+
+  revokeUnusedObjectUrls = (activeData = []) => {
+    const liveBlobs = new Set();
+    for (const entry of activeData) {
+      if (entry?.blob) liveBlobs.add(entry.blob);
+      if (entry?.blobHQ) liveBlobs.add(entry.blobHQ);
+    }
+    for (const [blob, url] of this.objectUrls.entries()) {
+      if (!liveBlobs.has(blob)) {
+        URL.revokeObjectURL(url);
+        this.objectUrls.delete(blob);
+      }
+    }
+  };
+
+  revokeAllObjectUrls = () => {
+    for (const url of this.objectUrls.values()) {
+      URL.revokeObjectURL(url);
+    }
+    this.objectUrls.clear();
+  };
 
   UNSAFE_componentWillReceiveProps(props) {
     this.updateTileProperty('id', shortid.generate()); // todo not here
     this.setState({ editingTiles: props.editingTiles });
   }
   componentDidUpdate(prevProps) {
-    if (
-      this.props.open !== prevProps.open &&
-      this.props.open &&
-      this.editingTile()
-    ) {
-      this.setLinkedBoard();
+    if (this.props.open !== prevProps.open && this.props.open) {
+      if (this.editingTile()) this.setLinkedBoard();
+      if (isAndroid()) requestCvaPermissions();
     }
   }
 
@@ -136,8 +190,8 @@ export class TileEditor extends Component {
   }
 
   updateEditingTile(id, property, value) {
-    return state => {
-      const editingTiles = state.editingTiles.map(b =>
+    return (state) => {
+      const editingTiles = state.editingTiles.map((b) =>
         b.id === id ? { ...b, ...{ [property]: value } } : b
       );
       return { ...state, editingTiles };
@@ -145,7 +199,7 @@ export class TileEditor extends Component {
   }
 
   updateNewTile(property, value) {
-    return state => {
+    return (state) => {
       const tile = { ...state.tile, [property]: value };
       return { ...state, tile };
     };
@@ -183,9 +237,8 @@ export class TileEditor extends Component {
       }
     } else {
       const tileToAdd = this.state.tile;
-      const imageUploadedData = this.state.imageUploadedData[
-        this.state.activeStep
-      ];
+      const imageUploadedData =
+        this.state.imageUploadedData[this.state.activeStep];
       if (imageUploadedData && imageUploadedData.isUploaded) {
         tileToAdd.image = await this.updateTileImgURL(
           imageUploadedData.blob,
@@ -200,6 +253,7 @@ export class TileEditor extends Component {
       onAddSubmit(tileToAdd);
     }
 
+    this.revokeAllObjectUrls();
     this.setState({
       activeStep: 0,
       selectedBackgroundColor: '',
@@ -214,44 +268,18 @@ export class TileEditor extends Component {
     const { userData } = this.props;
     const user = userData.email ? userData : null;
     if (user) {
-      // this.setState({
-      //   loading: true
-      // });
       try {
-        const imageUrl = await API.uploadFile(blob, fileName);
-        // console.log('imagen guardada en servidor', imageUrl);
-        return imageUrl;
+        return await API.uploadFile(blob, fileName);
       } catch (error) {
-        //console.log('imagen no guardad en servidor');
-        return await this.blobToBase64(blob);
-      }
-      // } finally {
-      //   this.setState({
-      //     loading: false
-      //   });
-    } else {
-      if (isAndroid()) {
-        const filePath = '/Android/data/com.unicef.cboard/files/' + fileName;
-        const fEntry = await writeCvaFile(filePath, blob);
-        return fEntry.nativeURL;
-      } else {
-        return await this.blobToBase64(blob);
+        return await blobToBase64(blob);
       }
     }
-  };
-
-  blobToBase64 = async blob => {
-    return new Promise(resolve => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        resolve(reader.result);
-      };
-      reader.readAsDataURL(blob);
-    });
+    return await blobToBase64(blob);
   };
 
   handleCancel = () => {
     const { onClose } = this.props;
+    this.revokeAllObjectUrls();
     this.setState({
       activeStep: 0,
       selectedBackgroundColor: '',
@@ -281,33 +309,47 @@ export class TileEditor extends Component {
     }
     this.setimageUploadedData(true, fileName, blobHQ, blob);
     this.setState({ isEditImageBtnActive: true });
-    const image = URL.createObjectURL(blob);
+    const image = this.getObjectUrl(blob);
     this.updateTileProperty('image', image);
+  };
+
+  handleLoadingStateChange = (isLoading) => {
+    this.setState({ isLoading: isLoading });
   };
 
   setimageUploadedData = (isUploaded, fileName, blobHQ = null, blob = null) => {
     const { activeStep } = this.state;
-    let imageUploadedData = this.state.imageUploadedData.map((item, indx) => {
-      if (indx === activeStep) {
-        return {
-          ...item,
-          isUploaded: isUploaded,
-          fileName: fileName,
-          blobHQ: blobHQ,
-          blob: blob
-        };
-      } else {
+    this.setState((prevState) => {
+      const baseArray = prevState.imageUploadedData.length
+        ? prevState.imageUploadedData
+        : this.editingTile()
+          ? new Array(prevState.editingTiles.length).fill(
+              this.defaultimageUploadedData
+            )
+          : [this.defaultimageUploadedData];
+      const imageUploadedData = baseArray.map((item, indx) => {
+        if (indx === activeStep) {
+          return {
+            ...item,
+            isUploaded: isUploaded,
+            fileName: fileName,
+            blobHQ: blobHQ,
+            blob: blob
+          };
+        }
         return item;
-      }
+      });
+      this.revokeUnusedObjectUrls(imageUploadedData);
+      return { imageUploadedData: imageUploadedData };
     });
-    this.setState({ imageUploadedData: imageUploadedData });
   };
 
-  handleSymbolSearchChange = ({ image, labelKey, label }) => {
-    return new Promise(resolve => {
+  handleSymbolSearchChange = ({ image, labelKey, label, keyPath }) => {
+    return new Promise((resolve) => {
       this.updateTileProperty('labelKey', labelKey);
       this.updateTileProperty('label', label);
       this.updateTileProperty('image', image);
+      if (keyPath) this.updateTileProperty('keyPath', keyPath);
       if (this.state.imageUploadedData.length) {
         this.setimageUploadedData(false, '');
       }
@@ -315,7 +357,7 @@ export class TileEditor extends Component {
     });
   };
 
-  handleSymbolSearchClose = event => {
+  handleSymbolSearchClose = (event) => {
     const { imageUploadedData } = this.state;
     this.setState({ isSymbolSearchOpen: false });
     if (
@@ -326,15 +368,15 @@ export class TileEditor extends Component {
     }
   };
 
-  handleLabelChange = event => {
+  handleLabelChange = (event) => {
     this.updateTileProperty('label', event.target.value);
     this.updateTileProperty('labelKey', '');
   };
 
-  handleVocalizationChange = event => {
+  handleVocalizationChange = (event) => {
     this.updateTileProperty('vocalization', event.target.value);
   };
-  handleSoundChange = sound => {
+  handleSoundChange = (sound) => {
     this.updateTileProperty('sound', sound);
   };
   handleTypeChange = (event, type) => {
@@ -356,10 +398,14 @@ export class TileEditor extends Component {
       loadBoard,
       type
     };
-    this.setState({ tile, linkedBoard: '' });
+    this.setState({
+      tile,
+      linkedBoard: '',
+      selectedBackgroundColor: backgroundColor
+    });
   };
 
-  handleBack = event => {
+  handleBack = (event) => {
     this.setState({ activeStep: this.state.activeStep - 1 }, () => {
       this.setLinkedBoard();
     });
@@ -367,7 +413,7 @@ export class TileEditor extends Component {
     this.setState({ isEditImageBtnActive: false });
   };
 
-  handleNext = async event => {
+  handleNext = async (event) => {
     this.setState({ activeStep: this.state.activeStep + 1 }, () => {
       this.setLinkedBoard();
     });
@@ -380,14 +426,27 @@ export class TileEditor extends Component {
     this.setState({ isEditImageBtnActive: false });
   };
 
-  handleColorChange = event => {
-    const color = event ? event.target.value : '';
+  getOriginalTileBackground() {
+    const { editingTiles } = this.props;
+    const { activeStep } = this.state;
+
+    return (
+      editingTiles?.[activeStep]?.backgroundColor || this.getDefaultColor()
+    );
+  }
+
+  handleColorChange = (event) => {
+    const color = event?.target?.value || '';
+
     this.setState({ selectedBackgroundColor: color });
-    if (event) {
-      this.updateTileProperty('backgroundColor', event.target.value);
-    } else {
-      this.updateTileProperty('backgroundColor', this.getDefaultColor());
-    }
+
+    const backgroundColor =
+      color ||
+      (this.props.editingTiles.length
+        ? this.getOriginalTileBackground()
+        : this.getDefaultColor());
+
+    this.updateTileProperty('backgroundColor', backgroundColor);
   };
 
   getDefaultColor = () => {
@@ -402,15 +461,23 @@ export class TileEditor extends Component {
     }
   };
 
-  handleBoardsChange = event => {
+  handleBoardsChange = (event) => {
     const board = event ? event.target.value : '';
     this.setState({ linkedBoard: board });
-    if (board && board !== 'none') {
+    if (board && board !== NONE_VALUE) {
       this.updateTileProperty('linkedBoard', true);
       this.updateTileProperty('loadBoard', board.id);
     } else {
       this.updateTileProperty('linkedBoard', false);
       this.updateTileProperty('loadBoard', shortid.generate());
+    }
+  };
+
+  handleLoadBoardChange = ({ boardId }) => {
+    if (boardId) {
+      this.props.onAddApiBoard(boardId);
+      this.updateTileProperty('loadBoard', boardId);
+      this.setLinkedBoard(boardId);
     }
   };
 
@@ -420,42 +487,48 @@ export class TileEditor extends Component {
   onImageEditorClose = () => {
     this.setState({ openImageEditor: false });
   };
-  onImageEditorDone = blob => {
-    this.setState(prevState => {
+  onImageEditorDone = (blob) => {
+    this.setState((prevState) => {
       const newArray = [...prevState.imageUploadedData];
-      newArray[this.state.activeStep].blob = blob;
+      const currentEntry = newArray[this.state.activeStep];
+      const prevBlob = currentEntry?.blob;
+      newArray[this.state.activeStep] = { ...currentEntry, blob };
+      if (prevBlob && prevBlob !== blob && prevBlob !== currentEntry?.blobHQ) {
+        this.revokeObjectUrl(prevBlob);
+      }
       return { imageUploadedData: newArray };
     });
-    const image = URL.createObjectURL(blob);
+    const image = this.getObjectUrl(blob);
     this.updateTileProperty('image', image);
   };
 
-  setLinkedBoard = () => {
+  setLinkedBoard = (updatedLoadBoardId) => {
     const loadBoard =
-      this.currentTileProp('linkedBoard') || this.editingTile()
+      updatedLoadBoardId ??
+      (this.currentTileProp('linkedBoard') || this.editingTile()
         ? this.currentTileProp('loadBoard')
-        : null;
+        : null);
     const linkedBoard =
-      this.props.boards.find(board => board.id === loadBoard) || 'none';
+      this.props.boards.find((board) => board.id === loadBoard) || NONE_VALUE;
     this.setState({ linkedBoard: linkedBoard });
   };
 
   render() {
-    const { open, intl, boards } = this.props;
+    const { open, intl, boards, folders } = this.props;
     const currentLabel = this.currentTileProp('labelKey')
       ? intl.formatMessage({ id: this.currentTileProp('labelKey') })
       : this.currentTileProp('label');
     const buttons = (
       <IconButton
         label={intl.formatMessage(messages.symbolSearch)}
-        onClick={e => this.handleSearchClick(e, currentLabel)}
+        onClick={(e) => this.handleSearchClick(e, currentLabel)}
       >
         <SearchIcon />
       </IconButton>
     );
 
     const selectBoardElement = (
-      <div>
+      <div style={{ marginTop: '16px' }}>
         <FormControl fullWidth>
           <InputLabel id="boards-input-label">
             {intl.formatMessage(messages.existingBoards)}
@@ -468,12 +541,12 @@ export class TileEditor extends Component {
             onChange={this.handleBoardsChange}
           >
             {!this.editingTile() && (
-              <MenuItem value="none">
+              <MenuItem value={NONE_VALUE}>
                 <em>{intl.formatMessage(messages.none)}</em>
               </MenuItem>
             )}
             {boards.map(
-              board =>
+              (board) =>
                 !board.hidden && (
                   <MenuItem key={board.id} value={board}>
                     {board.name}
@@ -487,6 +560,17 @@ export class TileEditor extends Component {
     const tileInView = this.editingTile()
       ? this.editingTile()
       : this.state.tile;
+
+    const loadBoard = this.currentTileProp('loadBoard');
+    const haveLoadBoard = loadBoard?.length > 0;
+
+    const loadBoardData = haveLoadBoard
+      ? folders?.find(({ id }) => id === loadBoard)
+      : null;
+
+    const loadBoardName =
+      loadBoardData && resolveBoardName(loadBoardData, intl);
+    const isLocalLoadBoard = loadBoard && isLocalBoard({ id: loadBoard });
 
     return (
       <div className="TileEditor">
@@ -519,7 +603,15 @@ export class TileEditor extends Component {
                           Boolean(tileInView.loadBoard) ? 'folder' : 'button'
                         }
                       >
-                        <Symbol image={tileInView.image} label={currentLabel} />
+                        {this.state.isLoading ? (
+                          <CircularProgress />
+                        ) : (
+                          <Symbol
+                            image={tileInView.image}
+                            label={currentLabel}
+                            keyPath={tileInView.keyPath}
+                          />
+                        )}
                       </Tile>
                     </div>
                     {this.state.isEditImageBtnActive && (
@@ -529,9 +621,9 @@ export class TileEditor extends Component {
                           open={this.state.openImageEditor}
                           onImageEditorClose={this.onImageEditorClose}
                           onImageEditorDone={this.onImageEditorDone}
-                          image={URL.createObjectURL(
+                          image={this.getObjectUrl(
                             this.state.imageUploadedData[this.state.activeStep]
-                              .blobHQ
+                              ?.blobHQ
                           )}
                         />
                         <Button
@@ -549,12 +641,15 @@ export class TileEditor extends Component {
                       variant="contained"
                       color="primary"
                       startIcon={<SearchIcon />}
-                      onClick={e => this.handleSearchClick(e, currentLabel)}
+                      onClick={(e) => this.handleSearchClick(e, currentLabel)}
                     >
                       {intl.formatMessage(messages.symbols)}
                     </Button>
                     <div className="TileEditor__input-image">
-                      <InputImage onChange={this.handleInputImageChange} />
+                      <InputImage
+                        onChange={this.handleInputImageChange}
+                        setIsLoadingImage={this.handleLoadingStateChange}
+                      />
                     </div>
                   </div>
                   <div className="TileEditor__form-fields">
@@ -616,6 +711,36 @@ export class TileEditor extends Component {
                     )}
                     {this.currentTileProp('type') === 'folder' &&
                       selectBoardElement}
+
+                    {haveLoadBoard &&
+                      !isLocalLoadBoard &&
+                      !isCordova() &&
+                      this.editingTile() && (
+                        <>
+                          <FormLabel
+                            id="boards-input-label"
+                            style={{ marginTop: '16px' }}
+                          >
+                            {intl.formatMessage(messages.loadFolderBoard)}
+                          </FormLabel>
+                          <div className="TileEditor__loadBoard_section">
+                            {loadBoardName ? (
+                              this.state.linkedBoard === NONE_VALUE && (
+                                <Typography variant="body1">
+                                  {loadBoardName}
+                                </Typography>
+                              )
+                            ) : (
+                              <LostedFolderForLoadBoardAlert intl={intl} />
+                            )}
+                            <LoadBoardEditor
+                              intl={intl}
+                              onLoadBoardChange={this.handleLoadBoardChange}
+                              isLostedFolder={loadBoardName === undefined}
+                            />
+                          </div>
+                        </>
+                      )}
                   </div>
                 </div>
               </div>
@@ -623,8 +748,16 @@ export class TileEditor extends Component {
                 <div className="TileEditor__form-fields">
                   <div className="TileEditor__colorselect">
                     <ColorSelect
-                      selectedColor={this.state.selectedBackgroundColor}
+                      selectedColor={
+                        this.state.selectedBackgroundColor ||
+                        tileInView.backgroundColor
+                      }
                       onChange={this.handleColorChange}
+                      defaultColor={
+                        this.editingTile()
+                          ? this.getOriginalTileBackground()
+                          : this.getDefaultColor()
+                      }
                     />
                   </div>
                   {this.currentTileProp('type') !== 'board' && (
@@ -632,10 +765,12 @@ export class TileEditor extends Component {
                       <FormLabel>
                         {intl.formatMessage(messages.voiceRecorder)}
                       </FormLabel>
-                      <VoiceRecorder
-                        src={this.currentTileProp('sound')}
-                        onChange={this.handleSoundChange}
-                      />
+                      <PremiumFeature>
+                        <VoiceRecorder
+                          src={this.currentTileProp('sound')}
+                          onChange={this.handleSoundChange}
+                        />
+                      </PremiumFeature>
                     </div>
                   )}
                 </div>
@@ -678,6 +813,9 @@ export class TileEditor extends Component {
             autoFill={this.state.autoFill}
             onChange={this.handleSymbolSearchChange}
             onClose={this.handleSymbolSearchClose}
+            disableTour={this.props.disableTour}
+            intl={intl}
+            isSymbolSearchTourEnabled={this.props.isSymbolSearchTourEnabled}
           />
         </FullScreenDialog>
       </div>

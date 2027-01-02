@@ -6,7 +6,6 @@ import { resize } from 'mathjs';
 import { isEqual } from 'lodash';
 import { injectIntl, intlShape } from 'react-intl';
 import isMobile from 'ismobilejs';
-import domtoimage from 'dom-to-image';
 import CircularProgress from '@material-ui/core/CircularProgress';
 import Button from '@material-ui/core/Button';
 import Dialog from '@material-ui/core/Dialog';
@@ -20,11 +19,8 @@ import {
   hideNotification
 } from '../Notifications/Notifications.actions';
 import { deactivateScanner } from '../../providers/ScannerProvider/ScannerProvider.actions';
-import {
-  speak,
-  cancelSpeech
-} from '../../providers/SpeechProvider/SpeechProvider.actions';
-import { moveOrderItem } from '../FixedGrid/utils';
+import { speak } from '../../providers/SpeechProvider/SpeechProvider.actions';
+import { getTilesListForNewOrder, moveOrderItem } from '../FixedGrid/utils';
 import {
   addBoards,
   changeBoard,
@@ -43,29 +39,39 @@ import {
   historyRemoveBoard,
   updateApiObjects,
   updateApiObjectsNoChild,
-  getApiObjects,
-  downloadImages,
+  copyBoardTree,
   createApiBoard,
-  upsertApiBoard
+  changeDefaultBoard,
+  setIsSaving
 } from './Board.actions';
 import {
-  upsertCommunicator,
-  changeCommunicator,
-  addBoardCommunicator
+  addBoardCommunicator,
+  verifyAndUpsertCommunicator
 } from '../Communicator/Communicator.actions';
-import { disableTour } from '../App/App.actions';
+import { disableTour, setUnauthEditModalDismissed } from '../App/App.actions';
+import { isLogged, isUnauthEditModalDismissed } from '../App/App.selectors';
+import { showPremiumRequired } from '../../providers/SubscriptionProvider/SubscriptionProvider.actions';
+import { isSubscriptionRequired } from '../../providers/SubscriptionProvider/SubscriptionProvider.selectors';
+import UnauthenticatedEditModal from '../LoggedInFeature/UnauthenticatedEditModal';
 import TileEditor from './TileEditor';
 import messages from './Board.messages';
 import Board from './Board.component';
 import API from '../../api';
-import {
-  SCANNING_METHOD_AUTOMATIC,
-  SCANNING_METHOD_MANUAL
-} from '../Settings/Scanning/Scanning.constants';
 import { NOTIFICATION_DELAY } from '../Notifications/Notifications.constants';
 import { EMPTY_VOICES } from '../../providers/SpeechProvider/SpeechProvider.constants';
 import { DEFAULT_ROWS_NUMBER, DEFAULT_COLUMNS_NUMBER } from './Board.constants';
-//import { isAndroid } from '../../cordova-util';
+import { getVisibleBoards } from './Board.selectors';
+import PremiumFeature from '../PremiumFeature';
+import {
+  scrollBoardToTop,
+  processTileClick,
+  getScannerStrategyNotificationMessages,
+  computeScrollState,
+  notifyLockCountdown
+} from './Board.utils';
+import LoadingIcon from '../UI/LoadingIcon';
+import PinDialog from '../UI/PinDialog';
+import { resolveTileLabel } from '../../helpers';
 
 const Transition = React.forwardRef(function Transition(props, ref) {
   return <Slide direction="up" ref={ref} {...props} />;
@@ -169,11 +175,22 @@ export class BoardContainer extends Component {
      * Adds a Board to the Active Communicator
      */
     addBoardCommunicator: PropTypes.func.isRequired,
-    downloadImages: PropTypes.func,
+    copyBoardTree: PropTypes.func,
     lang: PropTypes.string,
     isRootBoardTourEnabled: PropTypes.bool,
+    isSymbolSearchTourEnabled: PropTypes.bool,
     disableTour: PropTypes.func,
-    isLiveMode: PropTypes.bool
+    isLiveMode: PropTypes.bool,
+    changeDefaultBoard: PropTypes.func,
+    /**
+     * Whether the unauthenticated edit modal has already been dismissed
+     * for the current logged-out session
+     */
+    unauthEditModalDismissed: PropTypes.bool,
+    /**
+     * Persist that the unauthenticated edit modal was dismissed
+     */
+    setUnauthEditModalDismissed: PropTypes.func
   };
 
   state = {
@@ -183,13 +200,22 @@ export class BoardContainer extends Component {
     isSelecting: false,
     isLocked: true,
     tileEditorOpen: false,
-    translatedBoard: null,
-    isGettingApiObjects: false,
     copyPublicBoard: false,
     blockedPrivateBoard: false,
     isFixedBoard: false,
-    copiedTiles: []
+    copiedTiles: [],
+    isScroll: false,
+    totalRows: null,
+    isCbuilderBoard: false,
+    pinDialogOpen: false,
+    pinAttempt: '',
+    pinError: false,
+    showUnauthEditModal: false
   };
+  constructor(props) {
+    super(props);
+    this.boardRef = React.createRef();
+  }
 
   async componentDidMount() {
     const {
@@ -198,50 +224,31 @@ export class BoardContainer extends Component {
       }
     } = this.props;
 
-    const {
-      board,
-      communicator,
-      changeBoard,
-      userData,
-      history,
-      getApiObjects
-      //downloadImages
-    } = this.props;
+    const { board, boards, communicator, changeBoard, history } = this.props;
 
-    // Loggedin user?
-    if ('name' in userData && 'email' in userData && window.navigator.onLine) {
-      //synchronize user id in analytics
-      //window.gtag('set', { user_id: userData.id });
-      //synchronize communicator and boards with API
-      this.setState({ isGettingApiObjects: true });
-      await getApiObjects();
-      this.setState({ isGettingApiObjects: false });
-    }
-
-    const boards = this.props.boards; //see board from redux state after get ApiObjets
     let boardExists = null;
 
     if (id && board && id === board.id) {
       //active board = requested board, use that board
-      boardExists = boards.find(b => b.id === board.id);
+      boardExists = boards.find((b) => b.id === board.id);
     } else if (id && board && id !== board.id) {
       //active board != requested board, use requested if exist otherwise use active
-      boardExists = boards.find(b => b.id === id);
+      boardExists = boards.find((b) => b.id === id);
       if (!boardExists) {
         try {
           const remoteBoard = await this.tryRemoteBoard(id);
           if (remoteBoard) {
             boardExists = remoteBoard;
           } else {
-            boardExists = boards.find(b => b.id === board.id);
+            boardExists = boards.find((b) => b.id === board.id);
           }
         } catch (err) {
-          boardExists = boards.find(b => b.id === board.id);
+          boardExists = boards.find((b) => b.id === board.id);
         }
       }
     } else if (id && !board) {
       //no active board but requested board, use requested
-      boardExists = boards.find(b => b.id === id);
+      boardExists = boards.find((b) => b.id === id);
       if (!boardExists) {
         try {
           boardExists = await this.tryRemoteBoard(id);
@@ -251,17 +258,17 @@ export class BoardContainer extends Component {
       }
     } else if (!id && !!board) {
       //no requested board, use active board
-      boardExists = boards.find(b => b.id === board.id);
+      boardExists = boards.find((b) => b.id === board.id);
     } else {
       //neither requested nor active board, use communicator root board
-      boardExists = boards.find(b => b.id === communicator.rootBoard);
+      boardExists = boards.find((b) => b.id === communicator.rootBoard);
     }
 
     if (!boardExists) {
       // try the root board
-      boardExists = boards.find(b => b.id === communicator.rootBoard);
+      boardExists = boards.find((b) => b.id === communicator.rootBoard);
       if (!boardExists) {
-        boardExists = boards.find(b => b.id !== '');
+        boardExists = boards.find((b) => b.id !== '');
       }
     }
     const boardId = boardExists.id;
@@ -269,34 +276,32 @@ export class BoardContainer extends Component {
     const goTo = id ? boardId : `board/${boardId}`;
     history.replace(goTo);
 
-    const translatedBoard = this.translateBoard(boardExists);
-    this.setState({ translatedBoard });
-
     //set board type
     this.setState({ isFixedBoard: !!boardExists.isFixed });
-
-    // if (isAndroid()) downloadImages();
   }
 
   UNSAFE_componentWillReceiveProps(nextProps) {
     if (this.props.match.params.id !== nextProps.match.params.id) {
-      const {
-        navHistory,
-        boards,
-        changeBoard,
-        previousBoard,
-        historyRemoveBoard
-      } = this.props;
+      // Redux already reflects the new URL (in-app navigation), so this is
+      // not a browser back action
+      if (nextProps.board?.id === nextProps.match.params.id) {
+        return;
+      }
+      const { navHistory, boards, changeBoard, historyRemoveBoard } =
+        this.props;
 
-      const boardExists = boards.find(b => b.id === nextProps.match.params.id);
+      const boardExists = boards.find(
+        (b) => b.id === nextProps.match.params.id
+      );
       if (boardExists) {
         // Was a browser back action?
         if (
           navHistory.length >= 2 &&
           nextProps.match.params.id === navHistory[navHistory.length - 2]
         ) {
+          // changeBoard truncates navHistory back to this board
           changeBoard(nextProps.match.params.id);
-          previousBoard();
+          this.scrollToTop();
         }
       } else {
         // Was a browser back action?
@@ -309,10 +314,6 @@ export class BoardContainer extends Component {
         }
       }
     }
-
-    // TODO: perf issues
-    const translatedBoard = this.translateBoard(nextProps.board);
-    this.setState({ translatedBoard });
   }
 
   componentDidUpdate(prevProps) {
@@ -323,7 +324,7 @@ export class BoardContainer extends Component {
   }
 
   toggleSelectMode() {
-    this.setState(prevState => ({
+    this.setState((prevState) => ({
       isSelecting: !prevState.isSelecting,
       isSelectAll: false,
       selectedTileIds: []
@@ -332,7 +333,7 @@ export class BoardContainer extends Component {
 
   selectAllTiles() {
     const { board } = this.props;
-    const allTileIds = board.tiles.map(tile => tile.id);
+    const allTileIds = board.tiles.map((tile) => tile.id);
 
     this.setState({
       selectedTileIds: allTileIds
@@ -361,98 +362,49 @@ export class BoardContainer extends Component {
   }
 
   async tryRemoteBoard(boardId) {
-    const { userData } = this.props;
-    const remoteBoard = await API.getBoard(boardId);
-    //if requested board is from the user just add it
-    if (
-      'name' in userData &&
-      'email' in userData &&
-      remoteBoard.email === userData.email &&
-      remoteBoard.author === userData.name
-    ) {
-      return remoteBoard;
-    } else {
-      //if requested board is public, ask about copy it
-      if (remoteBoard.isPublic) {
-        this.setState({ copyPublicBoard: remoteBoard });
-      } else {
-        this.setState({ blockedPrivateBoard: true });
-      }
-    }
-    return null;
-  }
+    const { userData, location } = this.props;
 
-  translateBoard(board) {
-    if (!board) {
-      return null;
-    }
+    const queryParams = new URLSearchParams(location.search);
+    const isCbuilderBoard = queryParams.get('cbuilder');
+    this.setState({ isCbuilderBoard });
 
-    const { intl } = this.props;
-    let name;
-    let nameFromKey;
-    if (board.nameKey) {
-      const nameKeyArray = board.nameKey.split('.');
-      nameFromKey = nameKeyArray[nameKeyArray.length - 1];
-    }
-    if (board.nameKey && !board.name) {
-      name = intl.formatMessage({ id: board.nameKey });
-    } else if (
-      board.nameKey &&
-      board.name &&
-      nameFromKey === board.name &&
-      intl.messages[board.nameKey]
-    ) {
-      name = intl.formatMessage({ id: board.nameKey });
-    } else {
-      name = board.name;
-    }
-    const validTiles = board.tiles.filter(tile => (tile ? true : false));
-    const tiles = validTiles.map(tile => ({
-      ...tile,
-      label:
-        tile.labelKey && intl.messages[tile.labelKey]
-          ? intl.formatMessage({ id: tile.labelKey })
-          : tile.label
-    }));
-
-    const translatedBoard = {
-      ...board,
-      name,
-      tiles
-    };
-
-    return translatedBoard;
-  }
-
-  async captureBoardScreenshot() {
-    const node = document.getElementById('BoardTilesContainer').firstChild;
-    let dataURL = null;
     try {
-      dataURL = await domtoimage.toPng(node);
-    } catch (e) {}
+      const remoteBoard = isCbuilderBoard
+        ? await API.getCbuilderBoard(boardId)
+        : await API.getBoard(boardId);
 
-    return dataURL;
-  }
-
-  async updateBoardScreenshot() {
-    let url = null;
-    const dataURL = await this.captureBoardScreenshot();
-    if (dataURL && dataURL !== 'data:,') {
-      const filename = `${this.state.translatedBoard.name ||
-        this.state.translatedBoard.id}.png`;
-      url = await API.uploadFromDataURL(dataURL, filename);
+      //if requested board is from the user just add it
+      if (
+        'name' in userData &&
+        'email' in userData &&
+        remoteBoard.email === userData.email &&
+        remoteBoard.author === userData.name
+      ) {
+        if (isCbuilderBoard) {
+          this.setState({ copyPublicBoard: remoteBoard });
+          return null;
+        }
+        return remoteBoard;
+      } else {
+        //if requested board is public, ask about copy it
+        if (remoteBoard.isPublic) {
+          this.setState({ copyPublicBoard: remoteBoard });
+        } else {
+          this.setState({ blockedPrivateBoard: true });
+        }
+        return null;
+      }
+    } catch (err) {
+      if (
+        isCbuilderBoard &&
+        (err?.response?.status === 401 || err?.cause === 401)
+      )
+        this.setState({ blockedPrivateBoard: true });
+      throw new Error('Cannot get the remote board');
     }
-
-    return url;
   }
 
-  playAudio(src) {
-    let audio = new Audio();
-    audio.src = src;
-    audio.play();
-  }
-
-  handleEditBoardTitle = name => {
+  handleEditBoardTitle = (name) => {
     const { board, updateBoard } = this.props;
     const titledBoard = {
       ...board,
@@ -463,22 +415,21 @@ export class BoardContainer extends Component {
     this.saveApiBoardOperation(processedBoard);
   };
 
-  saveApiBoardOperation = async board => {
+  saveApiBoardOperation = async (board) => {
     const {
       userData,
       communicator,
-      upsertCommunicator,
-      changeCommunicator,
       replaceBoard,
       updateApiObjectsNoChild,
-      lang
+      lang,
+      verifyAndUpsertCommunicator
     } = this.props;
 
-    var createCommunicator = false;
     var createBoard = false;
     // Loggedin user?
     if ('name' in userData && 'email' in userData) {
       this.setState({ isSaving: true });
+      this.props.setIsSaving(true);
       try {
         //prepare board
         let boardData = {
@@ -489,20 +440,13 @@ export class BoardContainer extends Component {
           locale: lang
         };
         //check if user has an own communicator
-        let communicatorData = { ...communicator };
         if (communicator.email !== userData.email) {
-          //need to create a new communicator
-          communicatorData = {
+          const communicatorData = {
             ...communicator,
-            author: userData.name,
-            email: userData.email,
             boards: boardData.id === 'root' ? ['root'] : ['root', boardData.id],
-            rootBoard: 'root',
-            id: shortid.generate()
+            rootBoard: 'root'
           };
-          upsertCommunicator(communicatorData);
-          changeCommunicator(communicatorData.id);
-          createCommunicator = true;
+          verifyAndUpsertCommunicator(communicatorData);
         }
         //check if we have to create a copy of the board
         if (boardData.id.length < 14) {
@@ -516,20 +460,20 @@ export class BoardContainer extends Component {
           updateBoard(boardData);
         }
         //api updates
-        updateApiObjectsNoChild(boardData, createCommunicator, createBoard)
-          .then(boardId => {
-            if (createBoard) {
-              replaceBoard({ ...boardData }, { ...boardData, id: boardId });
-            }
-            this.props.history.replace(`/board/${boardId}`);
-          })
-          .catch(err => {
-            console.log(err.message);
-          });
+        const boardId = await updateApiObjectsNoChild(
+          boardData,
+
+          createBoard
+        );
+        if (createBoard) {
+          replaceBoard({ ...boardData }, { ...boardData, id: boardId });
+        }
+        this.historyReplaceBoardId(boardId);
       } catch (err) {
         console.log(err.message);
       } finally {
         this.setState({ isSaving: false });
+        this.props.setIsSaving(false);
       }
     }
   };
@@ -559,7 +503,7 @@ export class BoardContainer extends Component {
     this.saveApiBoardOperation(processedBoard);
   };
 
-  getDefaultOrdering = tiles => {
+  getDefaultOrdering = (tiles) => {
     let order = [];
     let tilesIndex = 0;
     for (var i = 0; i < DEFAULT_ROWS_NUMBER; i++) {
@@ -580,7 +524,7 @@ export class BoardContainer extends Component {
     this.setState({ tileEditorOpen: false });
   };
 
-  handleEditTileEditorSubmit = tiles => {
+  handleEditTileEditorSubmit = (tiles) => {
     const { board, editTiles, userData } = this.props;
     this.updateIfFeaturedBoard(board);
     editTiles(tiles, board.id);
@@ -592,7 +536,7 @@ export class BoardContainer extends Component {
     this.toggleSelectMode();
   };
 
-  handleAddTileEditorSubmit = async tile => {
+  handleAddTileEditorSubmit = async (tile) => {
     const {
       userData,
       createTile,
@@ -614,6 +558,7 @@ export class BoardContainer extends Component {
     };
     if (tile.loadBoard && !tile.linkedBoard) {
       createBoard(boardData);
+      //TODO use verifyAndUpsertCommunicator before addBoardCommunicator
       addBoardCommunicator(boardData.id);
     }
 
@@ -624,7 +569,7 @@ export class BoardContainer extends Component {
 
     // Loggedin user?
     if ('name' in userData && 'email' in userData) {
-      await this.handleApiUpdates(tile);
+      await this.handleApiUpdates(tile); // this function could mutate tthe tile
       return;
     }
 
@@ -635,7 +580,7 @@ export class BoardContainer extends Component {
     }
   };
 
-  updateIfFeaturedBoard = board => {
+  updateIfFeaturedBoard = (board) => {
     const { userData, updateBoard, intl, lang } = this.props;
     let boardData = {
       ...board
@@ -662,7 +607,7 @@ export class BoardContainer extends Component {
     return boardData;
   };
 
-  nameFromKey = board => {
+  nameFromKey = (board) => {
     let nameFromKey = undefined;
     if (board.nameKey) {
       const nameKeyArray = board.nameKey.split('.');
@@ -693,8 +638,14 @@ export class BoardContainer extends Component {
       } else {
         newOrder = this.getDefaultOrdering(board.tiles);
       }
+      const tilesForNewOrder = getTilesListForNewOrder({
+        tileItems: board.tiles,
+        order: newOrder
+      });
+
       const newBoard = {
         ...board,
+        tiles: tilesForNewOrder,
         grid: {
           ...board.grid,
           rows: newRows,
@@ -726,8 +677,13 @@ export class BoardContainer extends Component {
       } else {
         newOrder = this.getDefaultOrdering(board.tiles);
       }
+      const tilesForNewOrder = getTilesListForNewOrder({
+        tileItems: board.tiles,
+        order: newOrder
+      });
       const newBoard = {
         ...board,
+        tiles: tilesForNewOrder,
         grid: {
           ...board.grid,
           columns: newColumns,
@@ -741,7 +697,7 @@ export class BoardContainer extends Component {
   };
 
   handleLayoutChange = (currentLayout, layouts) => {
-    const { updateBoard, replaceBoard, board } = this.props;
+    const { updateBoard, replaceBoard, board, navigationSettings } = this.props;
     currentLayout.sort((a, b) => {
       if (a.y === b.y) {
         return a.x - b.x;
@@ -751,15 +707,30 @@ export class BoardContainer extends Component {
       return -1;
     });
 
-    const tilesIds = currentLayout.map(gridTile => gridTile.i);
-    const tiles = tilesIds.map(t => {
-      return board.tiles.find(tile => {
+    const tilesIds = currentLayout.map((gridTile) => gridTile.i);
+    const tiles = tilesIds.map((t) => {
+      return board.tiles.find((tile) => {
         if (!tile) {
           return false;
         }
         return tile.id === t || Number(tile.id) === Number(t);
       });
     });
+
+    if (navigationSettings.bigScrollButtonsActive) {
+      const cols =
+        currentLayout.reduce(function (valorAnterior, item) {
+          if (item.x > valorAnterior) return item.x;
+          return valorAnterior;
+        }, 0) + 1;
+      const { isScroll, totalRows } = computeScrollState(
+        currentLayout.length,
+        cols,
+        3
+      );
+      this.setIsScroll(isScroll, totalRows);
+    }
+
     const newBoard = { ...board, tiles };
     replaceBoard(board, newBoard);
     if (!isEqual(board.tiles, tiles)) {
@@ -767,6 +738,10 @@ export class BoardContainer extends Component {
       updateBoard(processedBoard);
       this.saveApiBoardOperation(processedBoard);
     }
+  };
+
+  setIsScroll = (bool, totalRows = 0) => {
+    this.setState({ isScroll: bool, totalRows: totalRows });
   };
 
   handleTileDrop = async (tile, position) => {
@@ -786,12 +761,47 @@ export class BoardContainer extends Component {
   };
 
   handleLockClick = () => {
-    this.setState((state, props) => ({
-      isLocked: !state.isLocked,
-      isSaving: false,
-      isSelecting: false,
-      selectedTileIds: []
-    }));
+    const { showPremiumRequired, isSubscriptionRequired, setIsSaving } =
+      this.props;
+    const { pinLockEnabled, pinCode } = this.props.navigationSettings || {};
+
+    const hasValidPinCode =
+      typeof pinCode === 'string' && /^\d{4}$/.test(pinCode);
+
+    if (pinLockEnabled && this.state.isLocked) {
+      if (!this.state.pinDialogOpen) {
+        this.setState({
+          pinDialogOpen: true,
+          pinAttempt: '',
+          pinError: !hasValidPinCode
+        });
+      }
+      return;
+    }
+
+    if (
+      this.state.isLocked &&
+      !this.props.isLogged &&
+      !this.props.unauthEditModalDismissed
+    ) {
+      this.setState({ showUnauthEditModal: true });
+      return;
+    }
+
+    this.setState(
+      (prevState) => ({
+        isLocked: !prevState.isLocked,
+        isSaving: false,
+        isSelecting: false,
+        selectedTileIds: []
+      }),
+      () => {
+        setIsSaving(false);
+        if (!this.state.isLocked && isSubscriptionRequired) {
+          showPremiumRequired({ showTryPeriodFinishedMessages: true });
+        }
+      }
+    );
   };
 
   handleSelectClick = () => {
@@ -805,12 +815,16 @@ export class BoardContainer extends Component {
       this.selectAllTiles();
     }
 
-    this.setState(prevState => ({
+    this.setState((prevState) => ({
       isSelectAll: !prevState.isSelectAll
     }));
   };
 
-  handleTileClick = tile => {
+  handleTileClick = (clickedTile) => {
+    const tile = {
+      ...clickedTile,
+      label: resolveTileLabel(clickedTile, this.props.intl)
+    };
     if (this.state.isSelecting) {
       this.toggleTileSelect(tile.id);
       return;
@@ -825,59 +839,28 @@ export class BoardContainer extends Component {
       boards,
       showNotification,
       navigationSettings,
-      isLiveMode
+      isLiveMode,
+      output
     } = this.props;
-    const hasAction = tile.action && tile.action.startsWith('+');
 
-    const say = () => {
-      if (tile.sound) {
-        this.playAudio(tile.sound);
-      } else {
-        const toSpeak = !hasAction ? tile.vocalization || tile.label : null;
-        if (toSpeak) {
-          speak(toSpeak);
-        }
-      }
-    };
-
-    if (tile.loadBoard) {
-      const nextBoard =
-        boards.find(b => b.id === tile.loadBoard) ||
-        // If the board id is invalid, try falling back to a board
-        // with the right name.
-        boards.find(b => b.name === tile.label);
-      if (nextBoard) {
-        changeBoard(nextBoard.id);
-        this.props.history.push(nextBoard.id);
-        if (navigationSettings.vocalizeFolders) {
-          say();
-        }
-      } else {
+    processTileClick({
+      tile,
+      boards,
+      output,
+      navigationSettings,
+      speak,
+      changeBoard,
+      changeOutput,
+      clickSymbol,
+      isLiveMode,
+      generateId: shortid.generate,
+      onNavigate: (nextBoardId) => {
+        this.props.history.push(nextBoardId);
+      },
+      onBoardNotFound: () => {
         showNotification(intl.formatMessage(messages.boardMissed));
       }
-    } else {
-      clickSymbol(tile.label);
-      say();
-      if (isLiveMode) {
-        const liveTile = {
-          backgroundColor: 'rgb(255, 241, 118)',
-          id: shortid.generate(),
-          image: '',
-          label: '',
-          labelKey: '',
-          type: 'live'
-        };
-        changeOutput([...this.props.output, tile, liveTile]);
-      } else {
-        changeOutput([...this.props.output, tile]);
-      }
-    }
-  };
-
-  handleAddTile = (tile, boardId) => {
-    const { intl, createTile, showNotification } = this.props;
-    createTile(tile, boardId);
-    showNotification(intl.formatMessage(messages.tilesCreated));
+    });
   };
 
   handleDeleteClick = () => {
@@ -897,27 +880,78 @@ export class BoardContainer extends Component {
     this.toggleSelectMode();
   };
 
-  handleLockNotify = countdown => {
+  handleLockNotify = (countdown) => {
     const { intl, showNotification, hideNotification } = this.props;
+    const { quickUnlockActive, pinLockEnabled, pinCode } =
+      this.props.navigationSettings || {};
 
-    if (countdown > 3) {
-      return;
-    }
-
-    if (!countdown) {
+    if (quickUnlockActive) {
       hideNotification();
+      this.handleLockClick();
       return;
     }
 
-    const clicksToUnlock = `${countdown} ${intl.formatMessage(
-      messages.clicksToUnlock
-    )}`;
+    if (pinLockEnabled && pinCode && pinCode.length === 4) {
+      if (!this.state.pinDialogOpen) {
+        hideNotification();
+        this.setState({
+          pinDialogOpen: true,
+          pinAttempt: '',
+          pinError: false
+        });
+      }
+      return;
+    }
 
-    hideNotification();
-    // HACK: refactor Notification container
-    setTimeout(() => {
-      showNotification(clicksToUnlock);
+    notifyLockCountdown({
+      countdown,
+      intl,
+      showNotification,
+      hideNotification
     });
+  };
+
+  handlePinDialogClose = () => {
+    this.setState({
+      pinDialogOpen: false,
+      pinAttempt: '',
+      pinError: false
+    });
+  };
+
+  handlePinChange = (value) => {
+    this.setState({
+      pinAttempt: value,
+      pinError: false
+    });
+  };
+
+  handlePinSubmit = () => {
+    const { showPremiumRequired, isSubscriptionRequired } = this.props;
+    const { pinCode } = this.props.navigationSettings || {};
+    if (this.state.pinAttempt === pinCode) {
+      this.setState(
+        {
+          pinDialogOpen: false,
+          pinAttempt: '',
+          pinError: false,
+          isLocked: false,
+          isSaving: false,
+          isSelecting: false,
+          selectedTileIds: []
+        },
+        () => {
+          if (isSubscriptionRequired) {
+            showPremiumRequired({ showTryPeriodFinishedMessages: true });
+          }
+        }
+      );
+    } else {
+      this.setState({
+        pinError: true,
+        pinAttempt: ''
+      });
+    }
   };
 
   handleScannerStrategyNotification = () => {
@@ -926,15 +960,16 @@ export class BoardContainer extends Component {
       showNotification,
       intl
     } = this.props;
-    const messagesKeyMap = {
-      [SCANNING_METHOD_MANUAL]: messages.scannerManualStrategy,
-      [SCANNING_METHOD_AUTOMATIC]: messages.scannerAutomaticStrategy
-    };
-    showNotification(intl.formatMessage(messagesKeyMap[strategy]));
 
-    if (!isMobile.any) {
+    const { strategyMessage, deactivateMessage, showDeactivate } =
+      getScannerStrategyNotificationMessages(strategy, isMobile.any);
+
+    if (strategyMessage) {
+      showNotification(intl.formatMessage(strategyMessage));
+    }
+    if (showDeactivate) {
       setTimeout(() => {
-        showNotification(intl.formatMessage(messages.scannerHowToDeactivate));
+        showNotification(intl.formatMessage(deactivateMessage));
       }, NOTIFICATION_DELAY);
     }
   };
@@ -944,9 +979,9 @@ export class BoardContainer extends Component {
       const { userData } = this.props;
       try {
         var blob = new Blob([this.convertDataURIToBinary(tile.sound)], {
-          type: 'audio/ogg; codecs=opus'
+          type: 'audio/mp3; codecs=opus'
         });
-        const audioUrl = await API.uploadFile(blob, userData.email + '.ogg');
+        const audioUrl = await API.uploadFile(blob, userData.email + '.mp3');
         tile.sound = audioUrl;
       } catch (err) {
         console.log(err.message);
@@ -980,8 +1015,7 @@ export class BoardContainer extends Component {
       communicator,
       board,
       intl,
-      upsertCommunicator,
-      changeCommunicator,
+      verifyAndUpsertCommunicator,
       updateApiObjectsNoChild,
       updateApiObjects,
       replaceBoard,
@@ -994,6 +1028,7 @@ export class BoardContainer extends Component {
       this.setState({
         isSaving: true
       });
+      this.props.setIsSaving(true);
 
       if (tile && tile.sound && tile.sound.startsWith('data')) {
         tile = await this.uploadTileSound(tile);
@@ -1006,7 +1041,6 @@ export class BoardContainer extends Component {
         editedTiles = _editedTiles;
       }
 
-      var createCommunicator = false;
       var createParentBoard = false;
       var createChildBoard = false;
       var childBoardData = null;
@@ -1014,16 +1048,16 @@ export class BoardContainer extends Component {
       let uTiles = [];
       if (deletedTilesiIds) {
         uTiles = board.tiles.filter(
-          cTile => !deletedTilesiIds.includes(cTile.id)
+          (cTile) => !deletedTilesiIds.includes(cTile.id)
         );
       }
       if (editedTiles) {
         uTiles = board.tiles.map(
-          cTile => editedTiles.find(s => s.id === cTile.id) || cTile
+          (cTile) => editedTiles.find((s) => s.id === cTile.id) || cTile
         );
       }
       if (tile && tile.type !== 'board') {
-        uTiles = board.tiles.find(t => t.id === tile.id)
+        uTiles = board.tiles.find((t) => t.id === tile.id)
           ? [...board.tiles]
           : [...board.tiles, tile];
       }
@@ -1046,18 +1080,8 @@ export class BoardContainer extends Component {
             locale: lang
           };
       //check if user has an own communicator
-      let communicatorData = { ...communicator };
       if (communicator.email !== userData.email) {
-        //need to create a new communicator
-        communicatorData = {
-          ...communicator,
-          author: userData.name,
-          email: userData.email,
-          id: shortid.generate()
-        };
-        upsertCommunicator(communicatorData);
-        changeCommunicator(communicatorData.id);
-        createCommunicator = true;
+        verifyAndUpsertCommunicator(communicator);
       }
       //check for a new  own board
       if (tile && tile.loadBoard && !tile.linkedBoard) {
@@ -1088,255 +1112,138 @@ export class BoardContainer extends Component {
         //update the parent
         updateBoard(parentBoardData);
       }
+      // Untill here all is with shorts ids
       //api updates
       if (tile && tile.type === 'board') {
         //child becomes parent
-        updateApiObjectsNoChild(childBoardData, createCommunicator, true)
-          .then(parentBoardId => {
+        updateApiObjectsNoChild(childBoardData, true)
+          .then((parentBoardId) => {
             switchBoard(parentBoardId);
             this.props.history.replace(`/board/${parentBoardId}`, []);
             this.setState({ isSaving: false });
+            this.props.setIsSaving(false);
           })
-          .catch(e => {
+          .catch((e) => {
             this.setState({ isSaving: false });
+            this.props.setIsSaving(false);
           });
       } else {
         if (!createChildBoard) {
-          updateApiObjectsNoChild(
-            parentBoardData,
-            createCommunicator,
-            createParentBoard
-          )
-            .then(parentBoardId => {
+          updateApiObjectsNoChild(parentBoardData, createParentBoard)
+            .then((parentBoardId) => {
               if (createParentBoard) {
                 replaceBoard(
                   { ...parentBoardData },
                   { ...parentBoardData, id: parentBoardId }
                 );
               }
-              this.props.history.replace(`/board/${parentBoardId}`);
+              this.historyReplaceBoardId(parentBoardId);
               this.setState({ isSaving: false });
+              this.props.setIsSaving(false);
             })
-            .catch(e => {
+            .catch((e) => {
               this.setState({ isSaving: false });
+              this.props.setIsSaving(false);
             });
         } else {
-          updateApiObjects(
-            childBoardData,
-            parentBoardData,
-            createCommunicator,
-            createParentBoard
-          )
-            .then(parentBoardId => {
+          updateApiObjects(childBoardData, parentBoardData, createParentBoard)
+            .then((parentBoardId) => {
               if (createParentBoard) {
+                /* Here the parentBoardData is not updated with the values
+                that updatedApiObjects store on the API. Inside the boards are already updated
+                an the value is not replaced because the oldboard Id was replaced on the updateApiObjects inside createApiBoardSuccess */
                 replaceBoard(
                   { ...parentBoardData },
                   { ...parentBoardData, id: parentBoardId }
                 );
               }
-              this.props.history.replace(`/board/${parentBoardId}`);
+              this.historyReplaceBoardId(parentBoardId);
               this.setState({ isSaving: false });
+              this.props.setIsSaving(false);
             })
-            .catch(e => {
+            .catch((e) => {
               this.setState({ isSaving: false });
+              this.props.setIsSaving(false);
             });
         }
       }
     }
   };
 
-  onRequestPreviousBoard() {
-    if (this.props.navHistory.length >= 2) {
-      const prevBoardId = this.props.navHistory[
-        this.props.navHistory.length - 2
-      ];
-      this.props.history.replace(`/board/${prevBoardId}`);
-    }
+  historyReplaceBoardId(boardId) {
+    this.props.history.replace(`/board/${boardId}`);
   }
 
-  handleCopyRemoteBoard = async () => {
-    const { intl, showNotification } = this.props;
-    try {
-      await this.createBoardsRecursively(this.state.copyPublicBoard);
-      showNotification(intl.formatMessage(messages.boardCopiedSuccessfully));
-    } catch (err) {
-      console.log(err.message);
-      showNotification(intl.formatMessage(messages.boardCopyError));
+  onRequestPreviousBoard = () => {
+    this.props.previousBoard();
+    this.scrollToTop();
+  };
+
+  onRequestToRootBoard = () => {
+    this.props.toRootBoard();
+    this.scrollToTop();
+  };
+
+  scrollToTop = () => {
+    if (!this.state.isSelecting) {
+      scrollBoardToTop(this.boardRef, this.props.board?.isFixed);
     }
   };
 
-  async createBoardsRecursively(board, records) {
+  handleCopyRemoteBoard = async () => {
     const {
-      createBoard,
-      switchBoard,
-      addBoardCommunicator,
-      upsertCommunicator,
-      changeCommunicator,
+      intl,
+      showNotification,
       history,
-      communicator,
-      userData,
-      updateApiObjectsNoChild,
-      boards,
-      intl
+      switchBoard,
+      setIsSaving,
+      copyBoardTree
     } = this.props;
-
-    //prevent shit
-    if (!board) {
-      return;
-    }
-    if (records) {
-      //get the list of next boards in records
-      let nextBoardsRecords = records.map(entry => entry.next);
-      if (nextBoardsRecords.includes(board.id)) {
-        return;
-      }
-    }
-
-    let newBoard = {
-      ...board,
-      isPublic: false,
-      id: shortid.generate(),
-      hidden: false,
-      author: '',
-      email: ''
-    };
-    if (!newBoard.name) {
-      newBoard.name = newBoard.nameKey
-        ? intl.formatMessage({ id: newBoard.nameKey })
-        : intl.formatMessage(messages.noTitle);
-    }
-    if ('name' in userData && 'email' in userData) {
-      newBoard = {
-        ...newBoard,
-        author: userData.name,
-        email: userData.email
-      };
-    }
-    createBoard(newBoard);
-    if (!records) {
-      addBoardCommunicator(newBoard.id);
-    }
-
-    // Loggedin user?
-    if ('name' in userData && 'email' in userData) {
+    try {
       this.setState({
         isSaving: true
       });
-      let createCommunicator = false;
-      if (communicator.email !== userData.email) {
-        //need to create a new communicator
-        const communicatorData = {
-          ...communicator,
-          author: userData.name,
-          email: userData.email,
-          id: shortid.generate()
-        };
-        upsertCommunicator(communicatorData);
-        changeCommunicator(communicatorData.id);
-        createCommunicator = true;
+      setIsSaving(true);
+      const failedBoardIds = [];
+      const copiedBoard = await copyBoardTree(
+        this.state.copyPublicBoard,
+        intl,
+        { failedBoardIds }
+      );
+      if (!copiedBoard?.id) {
+        throw new Error('Board not copied correctly');
       }
-      try {
-        const boardId = await updateApiObjectsNoChild(
-          newBoard,
-          createCommunicator,
-          true
-        );
-        newBoard = {
-          ...newBoard,
-          id: boardId
-        };
-      } catch (err) {
-        console.log(err.message);
-      }
-    }
-    if (!records) {
-      records = [{ prev: board.id, next: newBoard.id }];
-      switchBoard(newBoard.id);
-      history.replace(`/board/${newBoard.id}`, []);
-      const translatedBoard = this.translateBoard(newBoard);
+      switchBoard(copiedBoard.id);
+      history.replace(`/board/${copiedBoard.id}`, []);
       this.setState({
-        translatedBoard,
-        isSaving: false,
         copyPublicBoard: false,
         blockedPrivateBoard: false
       });
-    } else {
-      records.push({ prev: board.id, next: newBoard.id });
+      showNotification(
+        intl.formatMessage(
+          failedBoardIds.length
+            ? messages.boardCopiedPartially
+            : messages.boardCopiedSuccessfully
+        )
+      );
+    } catch (err) {
+      console.log(err.message);
+      showNotification(intl.formatMessage(messages.boardCopyError));
+      this.handleCloseDialog();
     }
-    this.updateBoardReferences(board, newBoard, records);
-
-    if (board.tiles.length < 1) {
-      return;
-    }
-
-    //return condition
-    board.tiles.forEach(async tile => {
-      if (tile.loadBoard) {
-        try {
-          const nextBoard = await API.getBoard(tile.loadBoard);
-          this.createBoardsRecursively(nextBoard, records);
-        } catch (err) {
-          if (err.response.status === 404) {
-            //look for this board in available boards
-            const localBoard = boards.find(b => b.id === tile.loadBoard);
-            if (localBoard) {
-              this.createBoardsRecursively(localBoard, records);
-            }
-          }
-        }
-      }
+    this.setState({
+      isSaving: false
     });
-  }
+    setIsSaving(false);
+  };
 
-  updateBoardReferences(board, newBoard, records) {
-    const { boards, updateBoard } = this.props;
-    //get the list of prev boards in records, but remove the current board
-    let prevBoardsRecords = records.map(entry => entry.prev);
-    prevBoardsRecords = prevBoardsRecords.filter(id => id !== newBoard.id);
-    //look for reference to the original board id
-    boards.forEach(b => {
-      b.tiles.forEach((tile, index) => {
-        if (
-          //general case: tile can contains reference to the board
-          tile &&
-          tile.loadBoard &&
-          tile.loadBoard === board.id
-        ) {
-          b.tiles.splice(index, 1, {
-            ...tile,
-            loadBoard: newBoard.id
-          });
-          try {
-            updateBoard(b);
-          } catch (err) {
-            console.log(err.message);
-          }
-        }
-        if (
-          //special case: tile can contains reference to a prev board in records!
-          tile &&
-          tile.loadBoard &&
-          prevBoardsRecords.includes(tile.loadBoard)
-        ) {
-          const el = records.find(e => e.prev === tile.loadBoard);
-          b.tiles.splice(index, 1, {
-            ...tile,
-            loadBoard: el.next
-          });
-          try {
-            updateBoard(b);
-          } catch (err) {
-            console.log(err.message);
-          }
-        }
-      });
-    });
-  }
-
-  handleCloseDialog = () => {
+  handleCloseDialog = (event, reason) => {
+    const { isSaving } = this.state;
+    if (isSaving) return;
     this.setState({
       copyPublicBoard: false,
-      blockedPrivateBoard: false
+      blockedPrivateBoard: false,
+      isCbuilderBoard: false
     });
   };
 
@@ -1361,9 +1268,11 @@ export class BoardContainer extends Component {
   };
 
   handlePasteTiles = async () => {
-    const { board, intl, createTile, showNotification } = this.props;
+    const { board, intl, createTile, showNotification, setIsSaving } =
+      this.props;
     try {
       this.setState({ isSaving: true });
+      setIsSaving(true);
       for await (const tile of this.state.copiedTiles) {
         const newTile = {
           ...tile,
@@ -1371,7 +1280,7 @@ export class BoardContainer extends Component {
         };
         if (tile.loadBoard) {
           createTile(newTile, board.id);
-          await this.pasteBoardsRecursively(newTile, board.id);
+          await this.pasteBoardsRecursively(newTile, board.id, tile.loadBoard);
         } else {
           await this.handleAddTileEditorSubmit(newTile);
         }
@@ -1382,18 +1291,13 @@ export class BoardContainer extends Component {
       console.error(err.message);
     } finally {
       this.setState({ isSaving: false });
+      setIsSaving(false);
     }
   };
 
-  async pasteBoardsRecursively(folderTile, parentBoardId) {
-    const {
-      createBoard,
-      userData,
-      updateBoard,
-      createApiBoard,
-      boards,
-      intl
-    } = this.props;
+  async pasteBoardsRecursively(folderTile, parentBoardId, firstPastedFolderId) {
+    const { createBoard, userData, updateBoard, createApiBoard, boards, intl } =
+      this.props;
 
     //prevent shit
     if (!folderTile || !folderTile.loadBoard) {
@@ -1401,13 +1305,21 @@ export class BoardContainer extends Component {
     }
 
     let newBoard = {
-      ...boards.find(b => b.id === folderTile.loadBoard),
+      ...boards.find((b) => b.id === folderTile.loadBoard),
       isPublic: false,
       id: shortid.generate(),
       hidden: false,
       author: '',
       email: ''
     };
+
+    const tilesWithFatherRemoved = newBoard.tiles?.reduce((newTiles, tile) => {
+      if (firstPastedFolderId !== tile.loadBoard) newTiles.push(tile);
+      return newTiles;
+    }, []);
+
+    newBoard.tiles = tilesWithFatherRemoved;
+
     if (!newBoard.name) {
       newBoard.name = newBoard.nameKey
         ? intl.formatMessage({ id: newBoard.nameKey })
@@ -1420,7 +1332,8 @@ export class BoardContainer extends Component {
         email: userData.email
       };
     }
-    createBoard(newBoard);
+    // Prevent creating a board without the tiles property
+    if (newBoard.tiles) createBoard(newBoard);
     // Loggedin user?
     if ('name' in userData && 'email' in userData) {
       try {
@@ -1429,8 +1342,8 @@ export class BoardContainer extends Component {
         console.error(err.message);
       }
     }
-    const parentBoard = boards.find(b => b.id === parentBoardId);
-    const newTiles = parentBoard.tiles.map(tile =>
+    const parentBoard = boards.find((b) => b.id === parentBoardId);
+    const newTiles = parentBoard.tiles.map((tile) =>
       tile && tile.id === folderTile.id
         ? { ...tile, loadBoard: newBoard.id }
         : tile
@@ -1458,22 +1371,26 @@ export class BoardContainer extends Component {
     }
 
     //return condition
-    newBoard.tiles.forEach(async tile => {
-      if (tile && tile.loadBoard) {
+    for await (const tile of newBoard.tiles) {
+      if (tile && tile.loadBoard && !tile.linkedBoard) {
         //look for this board in available boards
-        const newBoardToCopy = boards.find(b => b.id === tile.loadBoard);
+        const newBoardToCopy = boards.find((b) => b.id === tile.loadBoard);
         if (newBoardToCopy) {
-          this.pasteBoardsRecursively(tile, newBoard.id);
+          await this.pasteBoardsRecursively(
+            tile,
+            newBoard.id,
+            firstPastedFolderId
+          );
         }
       }
-    });
+    }
     return;
   }
 
   selectedTiles = () => {
     return this.state.selectedTileIds
-      ? this.state.selectedTileIds.map(selectedTileId => {
-          const tiles = this.props.board.tiles.filter(tile => {
+      ? this.state.selectedTileIds.map((selectedTileId) => {
+          const tiles = this.props.board.tiles.filter((tile) => {
             return tile.id === selectedTileId;
           })[0];
 
@@ -1482,10 +1399,29 @@ export class BoardContainer extends Component {
       : [];
   };
 
-  render() {
-    const { navHistory, board, focusTile } = this.props;
+  handleAddApiBoard = async (boardId) => {
+    if (!this.props.boards.find((board) => board.id === boardId)) {
+      try {
+        const board = await API.getBoard(boardId);
+        this.props.addBoards([board]);
+      } catch (err) {
+        console.log(err.message);
+      }
+    }
+  };
 
-    if (!this.state.translatedBoard) {
+  render() {
+    const {
+      navHistory,
+      board,
+      focusTile,
+      isPremiumRequiredModalOpen,
+      improvedPhrase,
+      speak
+    } = this.props;
+    const { isCbuilderBoard } = this.state;
+
+    if (!this.props.board) {
       return (
         <div className="Board__loading">
           <CircularProgress size={60} thickness={5} color="inherit" />
@@ -1495,8 +1431,8 @@ export class BoardContainer extends Component {
 
     const disableBackButton = navHistory.length === 1;
     const editingTiles = this.state.tileEditorOpen
-      ? this.state.selectedTileIds.map(selectedTileId => {
-          const tiles = board.tiles.filter(tile => {
+      ? this.state.selectedTileIds.map((selectedTileId) => {
+          const tiles = board.tiles.filter((tile) => {
             return tile.id === selectedTileId;
           })[0];
 
@@ -1507,7 +1443,7 @@ export class BoardContainer extends Component {
     return (
       <Fragment>
         <Board
-          board={this.state.translatedBoard}
+          board={board}
           intl={this.props.intl}
           scannerSettings={this.props.scannerSettings}
           deactivateScanner={this.props.deactivateScanner}
@@ -1519,8 +1455,8 @@ export class BoardContainer extends Component {
           isSelectAll={this.state.isSelectAll}
           isFixedBoard={this.state.isFixedBoard}
           isRootBoardTourEnabled={this.props.isRootBoardTourEnabled}
+          isSymbolSearchTourEnabled={this.props.isSymbolSearchTourEnabled}
           isUnlockedTourEnabled={this.props.isUnlockedTourEnabled}
-          //updateBoard={this.handleUpdateBoard}
           onAddClick={this.handleAddClick}
           onDeleteClick={this.handleDeleteClick}
           onEditClick={this.handleEditClick}
@@ -1529,8 +1465,8 @@ export class BoardContainer extends Component {
           onLockClick={this.handleLockClick}
           onLockNotify={this.handleLockNotify}
           onScannerActive={this.handleScannerStrategyNotification}
-          onRequestPreviousBoard={this.onRequestPreviousBoard.bind(this)}
-          onRequestToRootBoard={this.props.toRootBoard}
+          onRequestPreviousBoard={this.onRequestPreviousBoard}
+          onRequestToRootBoard={this.onRequestToRootBoard}
           onSelectClick={this.handleSelectClick}
           onTileClick={this.handleTileClick}
           onBoardTypeChange={this.handleBoardTypeChange}
@@ -1551,9 +1487,16 @@ export class BoardContainer extends Component {
           onCopyTiles={this.handleCopyTiles}
           onPasteTiles={this.handlePasteTiles}
           copiedTiles={this.state.copiedTiles}
+          setIsScroll={this.setIsScroll}
+          isScroll={this.state.isScroll}
+          totalRows={this.state.totalRows}
+          ref={this.boardRef}
+          changeDefaultBoard={this.props.changeDefaultBoard}
+          improvedPhrase={improvedPhrase}
+          speak={speak}
         />
         <Dialog
-          open={!!this.state.copyPublicBoard}
+          open={!!this.state.copyPublicBoard && !isPremiumRequiredModalOpen}
           TransitionComponent={Transition}
           keepMounted
           onClose={this.handleCloseDialog}
@@ -1561,24 +1504,58 @@ export class BoardContainer extends Component {
           aria-describedby="dialog-copy-desc"
         >
           <DialogTitle id="dialog-copy-board-title">
-            {this.props.intl.formatMessage(messages.copyPublicBoardTitle)}
+            {this.props.intl.formatMessage(
+              isCbuilderBoard
+                ? messages.importCbuilderBoardTitle
+                : messages.copyPublicBoardTitle
+            )}
           </DialogTitle>
           <DialogContent>
             <DialogContentText id="dialog-copy-board-desc">
-              {this.props.intl.formatMessage(messages.copyPublicBoardDesc)}
+              {this.props.intl.formatMessage(
+                isCbuilderBoard
+                  ? messages.importCbuilderBoardDesc
+                  : messages.copyPublicBoardDesc
+              )}
             </DialogContentText>
           </DialogContent>
           <DialogActions>
-            <Button onClick={this.handleCloseDialog} color="primary">
+            <Button
+              onClick={this.handleCloseDialog}
+              color="primary"
+              disabled={this.state.isSaving}
+            >
               {this.props.intl.formatMessage(messages.boardCopyCancel)}
             </Button>
-            <Button
-              onClick={this.handleCopyRemoteBoard}
-              color="primary"
-              variant="contained"
-            >
-              {this.props.intl.formatMessage(messages.boardCopyAccept)}
-            </Button>
+            {isCbuilderBoard ? (
+              <Button
+                onClick={this.handleCopyRemoteBoard}
+                color="primary"
+                variant="contained"
+                disabled={this.state.isSaving}
+              >
+                {this.state.isSaving ? (
+                  <LoadingIcon />
+                ) : (
+                  this.props.intl.formatMessage(messages.boardCopyAccept)
+                )}
+              </Button>
+            ) : (
+              <PremiumFeature>
+                <Button
+                  onClick={this.handleCopyRemoteBoard}
+                  color="primary"
+                  variant="contained"
+                  disabled={this.state.isSaving}
+                >
+                  {this.state.isSaving ? (
+                    <LoadingIcon />
+                  ) : (
+                    this.props.intl.formatMessage(messages.boardCopyAccept)
+                  )}
+                </Button>
+              </PremiumFeature>
+            )}
           </DialogActions>
         </Dialog>
         <Dialog
@@ -1590,11 +1567,19 @@ export class BoardContainer extends Component {
           aria-describedby="dialog-blocked-desc"
         >
           <DialogTitle id="dialog-blocked-board-title">
-            {this.props.intl.formatMessage(messages.blockedPrivateBoardTitle)}
+            {this.props.intl.formatMessage(
+              isCbuilderBoard
+                ? messages.importCbuilderBoardTitle
+                : messages.blockedPrivateBoardTitle
+            )}
           </DialogTitle>
           <DialogContent>
             <DialogContentText id="dialog-blocked-board-desc">
-              {this.props.intl.formatMessage(messages.blockedPrivateBoardDesc)}
+              {this.props.intl.formatMessage(
+                isCbuilderBoard
+                  ? messages.loginToImport
+                  : messages.blockedPrivateBoardDesc
+              )}
             </DialogContentText>
           </DialogContent>
           <DialogActions>
@@ -1607,7 +1592,6 @@ export class BoardContainer extends Component {
             </Button>
           </DialogActions>
         </Dialog>
-
         <TileEditor
           editingTiles={editingTiles}
           open={this.state.tileEditorOpen}
@@ -1615,47 +1599,88 @@ export class BoardContainer extends Component {
           onEditSubmit={this.handleEditTileEditorSubmit}
           onAddSubmit={this.handleAddTileEditorSubmit}
           boards={this.props.boards.filter(
-            board =>
+            (board) =>
               board !== null &&
               board.id !== null &&
               this.props.communicator.boards.includes(board.id)
           )}
           userData={this.props.userData}
+          folders={this.props.boards}
+          onAddApiBoard={this.handleAddApiBoard}
+          isSymbolSearchTourEnabled={this.props.isSymbolSearchTourEnabled}
+          disableTour={this.props.disableTour}
+        />
+        <UnauthenticatedEditModal
+          open={this.state.showUnauthEditModal}
+          onClose={() => this.setState({ showUnauthEditModal: false })}
+          onContinue={() => {
+            const {
+              showPremiumRequired,
+              isSubscriptionRequired,
+              setIsSaving,
+              setUnauthEditModalDismissed
+            } = this.props;
+            setUnauthEditModalDismissed(true);
+            this.setState(
+              {
+                showUnauthEditModal: false,
+                isLocked: false,
+                isSaving: false,
+                isSelecting: false,
+                selectedTileIds: []
+              },
+              () => {
+                setIsSaving(false);
+                if (isSubscriptionRequired) {
+                  showPremiumRequired({ showTryPeriodFinishedMessages: true });
+                }
+              }
+            );
+          }}
+        />
+        <PinDialog
+          open={this.state.pinDialogOpen}
+          onClose={this.handlePinDialogClose}
+          onSubmit={this.handlePinSubmit}
+          error={this.state.pinError}
+          value={this.state.pinAttempt}
+          onChange={this.handlePinChange}
         />
       </Fragment>
     );
   }
 }
 
-const mapStateToProps = ({
-  board,
-  communicator,
-  speech,
-  scanner,
-  app: { displaySettings, navigationSettings, userData, isConnected, liveHelp },
-  language: { lang }
-}) => {
+export const mapStateToProps = (state) => {
+  const {
+    board,
+    communicator,
+    speech,
+    scanner,
+    app: {
+      displaySettings,
+      navigationSettings,
+      userData,
+      isConnected,
+      liveHelp
+    },
+    language: { lang },
+    subscription: { premiumRequiredModalState }
+  } = state;
   const activeCommunicatorId = communicator.activeCommunicatorId;
   const currentCommunicator = communicator.communicators.find(
-    communicator => communicator.id === activeCommunicatorId
+    (communicator) => communicator.id === activeCommunicatorId
   );
   const activeBoardId = board.activeBoardId;
-  const currentVoice = speech.voices.find(
-    v => v.voiceURI === speech.options.voiceURI
-  );
   const emptyVoiceAlert =
     speech.voices.length > 0 && speech.options.voiceURI !== EMPTY_VOICES
       ? false
       : true;
-  const offlineVoiceAlert =
-    !isConnected &&
-    speech.voices.length &&
-    currentVoice &&
-    currentVoice.voiceSource === 'cloud';
+  const offlineVoiceAlert = !isConnected && speech.options.isCloud;
   return {
     communicator: currentCommunicator,
-    board: board.boards.find(board => board.id === activeBoardId),
-    boards: board.boards,
+    board: getVisibleBoards(state).find((board) => board.id === activeBoardId),
+    boards: getVisibleBoards(state),
     output: board.output,
     isLiveMode: board.isLiveMode,
     scannerSettings: scanner,
@@ -1667,7 +1692,13 @@ const mapStateToProps = ({
     lang,
     offlineVoiceAlert,
     isRootBoardTourEnabled: liveHelp.isRootBoardTourEnabled,
-    isUnlockedTourEnabled: liveHelp.isUnlockedTourEnabled
+    isSymbolSearchTourEnabled: liveHelp.isSymbolSearchTourEnabled,
+    isUnlockedTourEnabled: liveHelp.isUnlockedTourEnabled,
+    isPremiumRequiredModalOpen: premiumRequiredModalState?.open,
+    improvedPhrase: board.improvedPhrase,
+    isSubscriptionRequired: isSubscriptionRequired(state),
+    isLogged: isLogged(state),
+    unauthEditModalDismissed: isUnauthEditModalDismissed(state)
   };
 };
 
@@ -1688,20 +1719,20 @@ const mapDispatchToProps = {
   clickSymbol,
   changeOutput,
   speak,
-  cancelSpeech,
   showNotification,
   hideNotification,
   deactivateScanner,
-  upsertCommunicator,
-  changeCommunicator,
   addBoardCommunicator,
   updateApiObjects,
   updateApiObjectsNoChild,
-  getApiObjects,
-  downloadImages,
+  copyBoardTree,
   disableTour,
   createApiBoard,
-  upsertApiBoard
+  changeDefaultBoard,
+  verifyAndUpsertCommunicator,
+  showPremiumRequired,
+  setIsSaving,
+  setUnauthEditModalDismissed
 };
 
 export default connect(

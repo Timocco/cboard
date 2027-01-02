@@ -4,7 +4,6 @@ import { injectIntl, intlShape } from 'react-intl';
 import { connect } from 'react-redux';
 import keycode from 'keycode';
 import shortid from 'shortid';
-import MessageBus from '@restore/messagebus';
 import messages from '../Board.messages';
 import { showNotification } from '../../Notifications/Notifications.actions';
 import { isAndroid } from '../../../cordova-util';
@@ -18,7 +17,7 @@ import { changeOutput, clickOutput, changeLiveMode } from '../Board.actions';
 import SymbolOutput from './SymbolOutput';
 
 function translateOutput(output, intl) {
-  const translatedOutput = output.map(value => {
+  const translatedOutput = output.map((value) => {
     let translatedValue = { ...value };
 
     if (value.labelKey && intl.messages[value.labelKey]) {
@@ -30,11 +29,6 @@ function translateOutput(output, intl) {
 }
 
 export class OutputContainer extends Component {
-  constructor(props) {
-    super(props);
-    this.messageBus = new MessageBus();
-  }
-
   static propTypes = {
     /**
      * @ignore
@@ -69,6 +63,16 @@ export class OutputContainer extends Component {
   state = {
     translatedOutput: []
   };
+
+  componentDidMount() {
+    document.addEventListener('keydown', this.handleRepeatLastSpokenSentence);
+  }
+  componentWillUnmount() {
+    document.removeEventListener(
+      'keydown',
+      this.handleRepeatLastSpokenSentence
+    );
+  }
 
   outputReducer(accumulator, currentValue) {
     const actionValue =
@@ -107,7 +111,7 @@ export class OutputContainer extends Component {
   }
   async speakOutput(text) {
     this.props.clickOutput(text.trim());
-    return new Promise(resolve => {
+    return new Promise((resolve) => {
       const { cancelSpeech, speak } = this.props;
 
       const onend = () => {
@@ -164,12 +168,12 @@ export class OutputContainer extends Component {
     } else {
       const outputFrames = this.groupOutputByType();
 
-      await this.asyncForEach(outputFrames, async frame => {
+      await this.asyncForEach(outputFrames, async (frame) => {
         if (!frame[0]?.sound) {
           const text = frame.reduce(this.outputReducer, '');
           await this.speakOutput(text);
         } else {
-          await new Promise(resolve => {
+          await new Promise((resolve) => {
             this.asyncForEach(frame, async ({ sound }, index) => {
               await this.playAudio(sound);
 
@@ -197,7 +201,7 @@ export class OutputContainer extends Component {
 
   handlePhraseToShare = () => {
     if (this.props.output.length) {
-      const labels = this.props.output.map(symbol => symbol.label);
+      const labels = this.props.output.map((symbol) => symbol.label);
       return labels.join(' ');
     }
     return '';
@@ -205,7 +209,7 @@ export class OutputContainer extends Component {
 
   handleCopyClick = async () => {
     const { intl, showNotification } = this.props;
-    const labels = this.props.output.map(symbol => symbol.label);
+    const labels = this.props.output.map((symbol) => symbol.label);
     try {
       if (isAndroid()) {
         await window.cordova.plugins.clipboard.copy(labels.join(' '));
@@ -219,21 +223,50 @@ export class OutputContainer extends Component {
     }
   };
 
-  handleRemoveClick = index => event => {
+  handleRemoveClick = (index) => (event) => {
     const { cancelSpeech } = this.props;
     cancelSpeech();
     this.spliceOutput(index);
   };
 
-  handleOutputClick = event => {
-    this.messageBus.publish('keepalive', window.cboardSessionId);
+  handleRepeatLastSpokenSentence = (event) => {
+    const Z_KEY_CODE = 90;
+    const Y_KEY_CODE = 89;
+    const { output } = this.props;
+    if (
+      ((event.ctrlKey && event.shiftKey && event.keyCode === Z_KEY_CODE) ||
+        (event.ctrlKey && event.keyCode === Y_KEY_CODE)) &&
+      !!output.length
+    ) {
+      const isLastSpokenSymbol = (element, index) => {
+        if (output.length === 1) return true;
+        if (element.label) {
+          return element.type === 'live' ? index < output.length - 1 : true;
+        }
+        return false;
+      };
+
+      let lastSpokenSymbol;
+      for (let index = output.length - 1; index >= 0; index--) {
+        if (isLastSpokenSymbol(output[index], index)) {
+          lastSpokenSymbol = output[index];
+          break;
+        }
+      }
+      const text = lastSpokenSymbol ? lastSpokenSymbol.label : '';
+      this.speakOutput(text);
+    }
+  };
+
+  handleOutputClick = (event) => {
     const targetEl = event.target;
-    if (targetEl.tagName.toLowerCase() === 'div') {
+    const targetElLow = targetEl.tagName.toLowerCase();
+    if (targetElLow === 'div' || targetElLow === 'p') {
       this.play();
     }
   };
 
-  handleOutputKeyDown = event => {
+  handleOutputKeyDown = (event) => {
     if (event.keyCode === keycode('enter')) {
       const targetEl = event.target;
       if (targetEl.tagName.toLowerCase() === 'div') {
@@ -266,7 +299,7 @@ export class OutputContainer extends Component {
     changeOutput([this.defaultLiveTile]);
   }
 
-  handleSwitchLiveMode = event => {
+  handleSwitchLiveMode = (event) => {
     const { changeLiveMode, isLiveMode } = this.props;
 
     if (!isLiveMode) {
@@ -275,7 +308,7 @@ export class OutputContainer extends Component {
     changeLiveMode();
   };
 
-  handleWriteSymbol = index => event => {
+  handleWriteSymbol = (index) => (event) => {
     const { changeOutput, intl } = this.props;
     const output = [...this.props.output];
     const newEl = {
@@ -289,7 +322,8 @@ export class OutputContainer extends Component {
   };
 
   render() {
-    const { output, navigationSettings, isLiveMode } = this.props;
+    const { output, navigationSettings, isLiveMode, increaseOutputButtons } =
+      this.props;
     const tabIndex = output.length ? '0' : '-1';
     return (
       <SymbolOutput
@@ -297,13 +331,14 @@ export class OutputContainer extends Component {
         onClearClick={this.handleClearClick}
         onCopyClick={this.handleCopyClick}
         onRemoveClick={this.handleRemoveClick}
-        onClick={this.handleOutputClick}
+        onClick={isLiveMode ? undefined : this.handleOutputClick}
         onKeyDown={this.handleOutputKeyDown}
         onSwitchLiveMode={this.handleSwitchLiveMode}
         symbols={this.state.translatedOutput}
         isLiveMode={isLiveMode}
         tabIndex={tabIndex}
         navigationSettings={navigationSettings}
+        increaseOutputButtons={increaseOutputButtons}
         phrase={this.handlePhraseToShare()}
         onWriteSymbol={this.handleWriteSymbol}
       />
@@ -315,7 +350,8 @@ const mapStateToProps = ({ board, app }) => {
   return {
     output: board.output,
     isLiveMode: board.isLiveMode,
-    navigationSettings: app.navigationSettings
+    navigationSettings: app.navigationSettings,
+    increaseOutputButtons: app.displaySettings.increaseOutputButtons
   };
 };
 

@@ -12,12 +12,13 @@ import Avatar from '@material-ui/core/Avatar';
 import LayersIcon from '@material-ui/icons/Layers';
 import ArrowDropDownIcon from '@material-ui/icons/ArrowDropDown';
 import ViewModuleIcon from '@material-ui/icons/ViewModule';
-import AddCircleIcon from '@material-ui/icons/AddCircle';
 
 import FormDialog from '../../UI/FormDialog';
 import messages from './CommunicatorToolbar.messages';
 import './CommunicatorToolbar.css';
-import { isCordova } from '../../../cordova-util';
+import { isPackagedApp } from '../../../cordova-util';
+import DefaultBoardSelector from './DefaultBoardSelector';
+import SyncButton from './SyncButton';
 
 class CommunicatorToolbar extends React.Component {
   constructor(props) {
@@ -66,7 +67,7 @@ class CommunicatorToolbar extends React.Component {
     }
   };
 
-  handleCommunicatorTitleChange = event => {
+  handleCommunicatorTitleChange = (event) => {
     const { value: titleDialogValue } = event.target;
     this.setState({ titleDialogValue });
   };
@@ -90,11 +91,9 @@ class CommunicatorToolbar extends React.Component {
     });
   };
 
-  handleNewBoardClick = () => {};
-
-  boardCaption = board => {
+  boardCaption = (board) => {
     // Cordova path cannot be absolute
-    if (isCordova() && board.caption && board.caption.search('/') === 0) {
+    if (isPackagedApp() && board.caption && board.caption.search('/') === 0) {
       return `.${board.caption}`;
     } else {
       return board.caption;
@@ -107,7 +106,9 @@ class CommunicatorToolbar extends React.Component {
       className,
       boards,
       isSelecting,
-      openCommunicatorDialog
+      openCommunicatorDialog,
+      isDark,
+      changeDefaultBoard
     } = this.props;
 
     return (
@@ -128,7 +129,7 @@ class CommunicatorToolbar extends React.Component {
           open={Boolean(this.state.boardsMenu)}
           onClose={this.closeMenu.bind(this)}
         >
-          {boards.map(board => (
+          {boards.map((board) => (
             <ListItem
               className="CommunicatorToolbar__menuitem"
               key={board.id}
@@ -189,20 +190,11 @@ class CommunicatorToolbar extends React.Component {
           </Button>
         </div>
         <div className="CommunicatorToolbar__group CommunicatorToolbar__group--end">
-          {false && (
-            <div>
-              <Button
-                label={intl.formatMessage(messages.addBoardButton)}
-                onClick={this.handleNewBoardClick}
-                //TODO: need to implement function
-                disabled={isSelecting}
-                color="inherit"
-              >
-                {intl.formatMessage(messages.addBoardButton)}
-                <AddCircleIcon />
-              </Button>
-            </div>
-          )}
+          {this.props.isLoggedIn && <SyncButton />}
+          <DefaultBoardSelector
+            isDarkMode={isDark}
+            changeDefaultBoard={changeDefaultBoard}
+          />
         </div>
       </div>
     );
@@ -215,7 +207,8 @@ CommunicatorToolbar.defaultProps = {
   isSelecting: false,
   switchBoard: () => {},
   showNotification: () => {},
-  openCommunicatorDialog: () => {}
+  openCommunicatorDialog: () => {},
+  changeDefaultBoard: () => {}
 };
 
 CommunicatorToolbar.propTypes = {
@@ -227,7 +220,10 @@ CommunicatorToolbar.propTypes = {
   showNotification: PropTypes.func,
   switchBoard: PropTypes.func,
   openCommunicatorDialog: PropTypes.func,
-  editCommunicatorTitle: PropTypes.func
+  editCommunicatorTitle: PropTypes.func,
+  isDark: PropTypes.bool,
+  changeDefaultBoard: PropTypes.func,
+  isLoggedIn: PropTypes.bool
 };
 
 export default CommunicatorToolbar;

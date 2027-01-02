@@ -9,13 +9,20 @@ import ChangePassword from '../Account/ChangePassword';
 import OAuthLogin from '../Account/OAuthLogin';
 import AuthScreen, { RedirectIfLogged } from '../AuthScreen';
 import BoardContainer from '../Board';
+import PremiumRequiredModal from '../PremiumFeature/PremiumRequiredModal';
+import OfflineNotificationModal from '../OfflineNotification';
 import Notifications from '../Notifications';
 import NotFound from '../NotFound';
 import Settings from '../Settings';
 import WelcomeScreen from '../WelcomeScreen';
-// import Analytics from '../Analytics';
+import AccessViewer from '../AccessViewer';
+import GazeSwitchProvider from '../../providers/GazeSwitchProvider';
 import './App.css';
+import GuestBoardsDialog from '../Account/GuestBoards';
 import JwtSsoLogin from '../Account/JwtSsoLogin';
+import SsoLogin from '../Account/SsoLogin';
+import { getTenantRealm } from '../../tenant';
+import LoginRequiredModal from '../LoggedInFeature/LoginRequiredModal';
 
 export class App extends Component {
   static propTypes = {
@@ -46,14 +53,8 @@ export class App extends Component {
   };
 
   render() {
-    const {
-      lang,
-      dir,
-      isFirstVisit,
-      isLogged,
-      dark,
-      isDownloadingLang
-    } = this.props;
+    const { lang, dir, isFirstVisit, isLogged, dark, isDownloadingLang } =
+      this.props;
 
     return (
       <div className={classNames('App', { 'is-dark': dark })}>
@@ -63,6 +64,7 @@ export class App extends Component {
 
         <Notifications />
         <Switch>
+          <Route path="/access/:slug/:code" component={AccessViewer} />
           <RedirectIfLogged
             component={AuthScreen}
             isLogged={isLogged}
@@ -70,10 +72,18 @@ export class App extends Component {
             to="/"
           />
           <Route path="/settings" component={Settings} />
-          {/*<Route path="/analytics" component={Analytics} />*/}
           <Route path="/activate/:url" component={Activate} />
           <Route path="/reset/:userid/:url" component={ChangePassword} />
-          <Route path="/sso/jwt/:token" component={JwtSsoLogin} />
+          {!getTenantRealm() && (
+            <Route path="/sso/jwt/:token" component={JwtSsoLogin} />
+          )}
+          <Route exact path="/sso/login" component={SsoLogin} key="login" />
+          <Route
+            exact
+            path="/sso/callback"
+            component={SsoLogin}
+            key="callback"
+          />
           <Route path="/login/:type/callback" component={OAuthLogin} />
           <Route path="/board/:id" component={BoardContainer} />
           {isDownloadingLang && (
@@ -90,6 +100,11 @@ export class App extends Component {
           />
           <Route component={NotFound} />
         </Switch>
+        <GuestBoardsDialog />
+        <PremiumRequiredModal />
+        <LoginRequiredModal />
+        <OfflineNotificationModal />
+        <GazeSwitchProvider />
       </div>
     );
   }

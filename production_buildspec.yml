@@ -1,18 +1,16 @@
 version: 0.2
 
-env:
-  variables:
-    PROD_CDN_DISTRIBUTION_ID: E3IEIGQUTOLN91
-    PROD_S3_BUCKET: cboard.production.restoreskills.com
+# PROD_S3_BUCKET and PROD_CDN_DISTRIBUTION_ID are set in the CodeBuild project, see buildspec.yml.
 
 phases:
   build:
+    on-failure: ABORT
     commands:
-      # untarball production build file upon retireaval from artifactory
-      - tar -x -f restoreskills-cboard-latest.tar
+      - ': "${PROD_S3_BUCKET:?}" "${PROD_CDN_DISTRIBUTION_ID:?}"'
+      - tar -xf restoreskills-cboard-latest.tar
   post_build:
     commands:
-      # deploy production artifact
-      - aws s3 rm s3://$PROD_S3_BUCKET --exclude user-media/* --recursive
-      - aws s3 cp ./build s3://$PROD_S3_BUCKET --recursive --cache-control 'no-cache'
-      - aws cloudfront create-invalidation --distribution-id $PROD_CDN_DISTRIBUTION_ID --paths "/*"
+      - test "$CODEBUILD_BUILD_SUCCEEDING" = 1
+      - aws s3 cp ./build "s3://$PROD_S3_BUCKET" --recursive --cache-control no-cache
+      - aws s3 sync ./build "s3://$PROD_S3_BUCKET" --delete --size-only --exclude "user-media/*" --cache-control no-cache
+      - aws cloudfront create-invalidation --distribution-id "$PROD_CDN_DISTRIBUTION_ID" --paths "/*"

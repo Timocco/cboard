@@ -1,55 +1,57 @@
 import React from 'react';
-import { shallow, mount } from 'enzyme';
-import { shallowMatchSnapshot } from '../../../common/test_utils';
-import { SignUp } from './SignUp.component';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { IntlProvider } from 'react-intl';
 
-jest.mock('./SignUp.messages', () => {
-  return {
-    signUp: {
-      id: 'cboard.components.SignUp.signUp',
-      defaultMessage: 'Sign Up'
-    },
-    name: {
-      id: 'cboard.components.SignUp.name',
-      defaultMessage: 'Name'
-    },
-    email: {
-      id: 'cboard.components.SignUp.email',
-      defaultMessage: 'Email'
-    },
-    createYourPassword: {
-      id: 'cboard.components.SignUp.createYourPassword',
-      defaultMessage: 'Create your password'
-    },
-    confirmYourPassword: {
-      id: 'cboard.components.SignUp.confirmYourPassword',
-      defaultMessage: 'Confirm your password'
-    },
-    cancel: {
-      id: 'cboard.components.SignUp.cancel',
-      defaultMessage: 'Cancel'
-    },
-    signMeUp: {
-      id: 'cboard.components.SignUp.signMeUp',
-      defaultMessage: 'Sign me up'
-    }
-  };
-});
+import SignUp from './SignUp.component';
+import { signUp } from './SignUp.actions';
 
-describe('SignUp tests', () => {
-  const props = {
-    isDialogOpen: false,
-    onClose: jest.fn()
-  };
-  test('default renderer', () => {
-    const wrapper = shallow(<SignUp {...props} />);
-    expect(wrapper).toMatchSnapshot();
+rs.mock('./SignUp.actions', () => ({ signUp: rs.fn() }));
+
+// The form's TextFields render no id, so their labels name no input.
+const field = (name) => document.querySelector(`[name="${name}"]`);
+
+async function fillForm(user, { passwordConfirm = 'secret' } = {}) {
+  await user.type(field('name'), 'Ada');
+  await user.type(field('email'), 'ada@cboard.io');
+  await user.type(field('password'), 'secret');
+  await user.type(field('passwordConfirm'), passwordConfirm);
+  await user.click(screen.getByRole('checkbox'));
+}
+
+describe('SignUp', () => {
+  beforeEach(() => {
+    render(
+      <IntlProvider locale="en">
+        <SignUp isDialogOpen onClose={rs.fn()} />
+      </IntlProvider>
+    );
   });
-  test('check with subnit', () => {
-    const wrapper = shallow(<SignUp {...props} />);
-    const form = wrapper.find('Formik').at(0);
-    try {
-      form.simulate('submit', { passwordConfirm: {} }, { email: 'test' });
-    } catch (e) {}
+
+  it('signs up with the details entered and shows the result', async () => {
+    const user = userEvent.setup();
+    signUp.mockResolvedValue({ success: true, message: 'Check your email' });
+
+    await fillForm(user);
+    await user.click(screen.getByRole('button', { name: 'Sign me up' }));
+
+    expect(await screen.findByText('Check your email')).toBeInTheDocument();
+    expect(signUp).toHaveBeenCalledWith({
+      name: 'Ada',
+      email: 'ada@cboard.io',
+      password: 'secret',
+      isTermsAccepted: true
+    });
+  });
+
+  it('does not sign up when the passwords do not match', async () => {
+    const user = userEvent.setup();
+
+    await fillForm(user, { passwordConfirm: 'other' });
+    await user.click(screen.getByRole('button', { name: 'Sign me up' }));
+
+    // Both password fields show the error.
+    expect(await screen.findAllByText("Passwords don't match")).toHaveLength(2);
+    expect(signUp).not.toHaveBeenCalled();
   });
 });

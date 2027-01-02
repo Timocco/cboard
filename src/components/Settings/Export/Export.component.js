@@ -12,12 +12,19 @@ import ListItemSecondaryAction from '@material-ui/core/ListItemSecondaryAction';
 import Select from '@material-ui/core/Select';
 import InputLabel from '@material-ui/core/InputLabel';
 import FormControl from '@material-ui/core/FormControl';
-import Divider from '@material-ui/core/Divider';
+import Button from '@material-ui/core/Button';
+import GetAppIcon from '@material-ui/icons/GetApp';
 
 import FullScreenDialog from '../../UI/FullScreenDialog';
 import messages from './Export.messages';
 
 import './Export.css';
+import ListSubheader from '@material-ui/core/ListSubheader';
+import {
+  LARGE_FONT_SIZE,
+  MEDIUM_FONT_SIZE,
+  SMALL_FONT_SIZE
+} from './Export.constants';
 
 const propTypes = {
   /**
@@ -39,6 +46,7 @@ class Export extends React.Component {
     this.state = {
       exportSingleBoard: '',
       exportAllBoard: '',
+      labelFontSize: MEDIUM_FONT_SIZE,
       singleBoard: '',
       loadingSingle: false,
       loadingAll: false,
@@ -54,57 +62,55 @@ class Export extends React.Component {
     this.setState({ exportMenu: null });
   }
 
-  handleBoardChange = event => {
+  handleBoardChange = (event) => {
     this.setState({
       boardError: false,
       singleBoard: event.target.value
     });
   };
 
-  handleAllBoardChange = event => {
-    const doneCallback = () => {
-      this.setState({
-        loadingAll: false
-      });
-    };
-
-    this.setState(
-      {
-        loadingAll: true,
-        exportAllBoard: event.target.value
-      },
-      () => {
-        this.props.onExportClick(this.state.exportAllBoard, '', doneCallback);
-      }
-    );
+  handleSizeChange = (event) => {
+    this.setState({
+      boardError: false,
+      labelFontSize: event.target.value
+    });
   };
 
-  handleSingleBoardChange = event => {
-    if (!this.state.singleBoard) {
-      this.setState({
-        boardError: true
-      });
+  handleSingleBoardChange = (event) => {
+    this.setState({ exportSingleBoard: event.target.value });
+  };
+
+  handleAllBoardChange = (event) => {
+    this.setState({ exportAllBoard: event.target.value });
+  };
+
+  handleAllExport = () => {
+    if (!this.state.exportAllBoard) return;
+    const doneCallback = () => this.setState({ loadingAll: false });
+    this.setState({ loadingAll: true }, () => {
+      this.props.onExportClick(
+        this.state.exportAllBoard,
+        '',
+        this.state.labelFontSize,
+        doneCallback
+      );
+    });
+  };
+
+  handleSingleExport = () => {
+    if (!this.state.singleBoard || !this.state.exportSingleBoard) {
+      this.setState({ boardError: true });
       return;
     }
-    const doneCallback = () => {
-      this.setState({
-        loadingSingle: false
-      });
-    };
-
-    this.setState(
-      {
-        loadingSingle: true,
-        exportSingleBoard: event.target.value
-      },
-      () => {
-        this.props.onExportClick(
-          this.state.exportSingleBoard,
-          this.state.singleBoard,
-          doneCallback
-        );
-      }
-    );
+    const doneCallback = () => this.setState({ loadingSingle: false });
+    this.setState({ loadingSingle: true }, () => {
+      this.props.onExportClick(
+        this.state.exportSingleBoard,
+        this.state.singleBoard,
+        this.state.labelFontSize,
+        doneCallback
+      );
+    });
   };
 
   render() {
@@ -116,7 +122,7 @@ class Export extends React.Component {
           title={<FormattedMessage {...messages.export} />}
           onClose={onClose}
         >
-          <Paper>
+          <Paper className="Export__section">
             <List>
               <ListItem className="Export__ListItem">
                 <ListItemText
@@ -150,14 +156,13 @@ class Export extends React.Component {
                 />
                 <ListItemSecondaryAction>
                   <div className="Export__SelectContainer">
-                    {this.state.loadingSingle && (
+                    {this.state.loadingSingle ? (
                       <CircularProgress
                         size={25}
                         className="Export__SelectContainer--spinner"
                         thickness={7}
                       />
-                    )}
-                    {!this.state.loadingSingle && (
+                    ) : (
                       <div className="Export__SelectContainer">
                         <FormControl
                           className="Export__SelectContainer__Select"
@@ -176,10 +181,14 @@ class Export extends React.Component {
                             onChange={this.handleBoardChange}
                           >
                             {boards.map(
-                              board =>
+                              (board) =>
                                 !board.hidden && (
                                   <MenuItem key={board.id} value={board}>
-                                    {board.name}
+                                    {board.name ||
+                                      (board.nameKey &&
+                                        intl.formatMessage({
+                                          id: board.nameKey
+                                        }))}
                                   </MenuItem>
                                 )
                             )}
@@ -204,14 +213,33 @@ class Export extends React.Component {
                             <MenuItem value="cboard">Cboard</MenuItem>
                             <MenuItem value="openboard">OpenBoard</MenuItem>
                             <MenuItem value="pdf">PDF</MenuItem>
+                            <MenuItem value="picsee_pdf">
+                              PicseePal PDF
+                            </MenuItem>
                           </Select>
                         </FormControl>
+                        <Button
+                          variant="contained"
+                          color="primary"
+                          onClick={this.handleSingleExport}
+                          disabled={
+                            !this.state.singleBoard ||
+                            !this.state.exportSingleBoard ||
+                            this.state.loadingSingle
+                          }
+                          startIcon={<GetAppIcon />}
+                        >
+                          <FormattedMessage {...messages.export} />
+                        </Button>
                       </div>
                     )}
                   </div>
                 </ListItemSecondaryAction>
               </ListItem>
-              <Divider />
+            </List>
+          </Paper>
+          <Paper className="Export__section">
+            <List>
               <ListItem>
                 <ListItemText
                   className="Export__ListItemText"
@@ -242,35 +270,99 @@ class Export extends React.Component {
                 />
                 <ListItemSecondaryAction>
                   <div className="Export__SelectContainer">
-                    {this.state.loadingAll && (
+                    {this.state.loadingAll ? (
                       <CircularProgress
                         size={25}
                         className="Export__SelectContainer--spinner"
                         thickness={7}
                       />
-                    )}
-                    {!this.state.loadingAll && (
-                      <FormControl
-                        className="Export__SelectContainer__Select"
-                        variant="standard"
-                        disabled={this.state.loadingAll}
-                      >
-                        <InputLabel id="export-all-select-label">
-                          {intl.formatMessage(messages.export)}
-                        </InputLabel>
-                        <Select
-                          labelId="export-all-select-label"
-                          id="export-all-select"
-                          autoWidth={false}
-                          value={this.state.exportAllBoard}
-                          onChange={this.handleAllBoardChange}
+                    ) : (
+                      <div className="Export__SelectContainer">
+                        <FormControl
+                          className="Export__SelectContainer__Select"
+                          variant="standard"
+                          disabled={this.state.loadingAll}
                         >
-                          <MenuItem value="cboard">Cboard</MenuItem>
-                          <MenuItem value="openboard">OpenBoard</MenuItem>
-                          <MenuItem value="pdf">PDF</MenuItem>
-                        </Select>
-                      </FormControl>
+                          <InputLabel id="export-all-select-label">
+                            {intl.formatMessage(messages.export)}
+                          </InputLabel>
+                          <Select
+                            labelId="export-all-select-label"
+                            id="export-all-select"
+                            autoWidth={false}
+                            value={this.state.exportAllBoard}
+                            onChange={this.handleAllBoardChange}
+                          >
+                            <MenuItem value="cboard">Cboard</MenuItem>
+                            <MenuItem value="openboard">OpenBoard</MenuItem>
+                            <MenuItem value="pdf">PDF</MenuItem>
+                            <MenuItem value="picsee_pdf">
+                              PicseePal PDF
+                            </MenuItem>
+                          </Select>
+                        </FormControl>
+                        <Button
+                          variant="contained"
+                          color="primary"
+                          onClick={this.handleAllExport}
+                          disabled={
+                            !this.state.exportAllBoard || this.state.loadingAll
+                          }
+                          startIcon={<GetAppIcon />}
+                        >
+                          <FormattedMessage {...messages.export} />
+                        </Button>
+                      </div>
                     )}
+                  </div>
+                </ListItemSecondaryAction>
+              </ListItem>
+            </List>
+          </Paper>
+          <Paper className="Export__section">
+            <List
+              className="Export__List"
+              subheader={
+                <ListSubheader>
+                  <FormattedMessage {...messages.pdfSettings} />
+                </ListSubheader>
+              }
+            >
+              <ListItem>
+                <ListItemText
+                  className="Export__ListItemText"
+                  primary={<FormattedMessage {...messages.fontSize} />}
+                  secondary={
+                    <FormattedMessage {...messages.fontSizeSecondary} />
+                  }
+                />
+                <ListItemSecondaryAction>
+                  <div className="Export__SelectContainer">
+                    <FormControl
+                      className="Export__SelectContainer__Select"
+                      variant="standard"
+                    >
+                      <InputLabel id="export-all-select-label-size">
+                        {intl.formatMessage(messages.fontSize)}
+                      </InputLabel>
+                      <Select
+                        labelId="export-all-select-label-size"
+                        id="export-all-select-size"
+                        autoWidth={false}
+                        value={this.state.labelFontSize}
+                        onChange={this.handleSizeChange}
+                      >
+                        <MenuItem value={SMALL_FONT_SIZE}>
+                          <FormattedMessage {...messages.small} />
+                        </MenuItem>
+                        <MenuItem value={MEDIUM_FONT_SIZE}>
+                          <FormattedMessage {...messages.medium} />
+                        </MenuItem>
+                        <MenuItem value={LARGE_FONT_SIZE}>
+                          <FormattedMessage {...messages.large} />
+                        </MenuItem>
+                      </Select>
+                    </FormControl>
                   </div>
                 </ListItemSecondaryAction>
               </ListItem>

@@ -37,6 +37,8 @@ class Import extends React.Component {
 
   onImportClick(event) {
     const doneCallback = () => {
+      // Browsers fire no change event when the same file is chosen again.
+      event.target.value = '';
       this.setState({ loading: false });
     };
 
@@ -116,7 +118,7 @@ class Import extends React.Component {
                         id="file"
                         type="file"
                         style={{ display: 'none' }}
-                        onChange={e => this.onImportClick(e)}
+                        onChange={(e) => this.onImportClick(e)}
                       />
                     </Button>
                   </div>

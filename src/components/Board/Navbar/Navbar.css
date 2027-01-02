@@ -60,3 +60,21 @@
 .Navbar .LoginSignUpButton:focus {
   color: #fff;
 }
+
+.Navbar__group {
+  align-items: center;
+}
+
+.Navbar__group button:focus-visible,
+.Navbar__group a:focus-visible,
+.Navbar__group [role='button']:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -3px;
+}
+
+@media (max-width: 380px) {
+  .Navbar__group button,
+  .Navbar__group a {
+    padding-inline: 8px;
+  }
+}

@@ -1,41 +1,38 @@
 version: 0.2
 
+# STAGE_S3_BUCKET and STAGE_CDN_DISTRIBUTION_ID have no default. The project in CodeBuild has to set them, so that a
+# trial of a newer version can not replace the one on stage by accident.
 env:
   variables:
     CI: true
-    STAGE_S3_BUCKET: cboard.stage.restoreskills.com
-    STAGE_CDN_DISTRIBUTION_ID: E1OGVIYPO6PTAG
+    HUSKY: 0
+    REACT_APP_AZURE_SPEECH_SERVICE_REGION: eastus
 
 phases:
   install:
     on-failure: ABORT
     commands:
-      - aws codeartifact login --tool npm --domain restore --namespace @restore --domain-owner 211905799377 --repository Restore
-      - yarn install
+      - ': "${STAGE_S3_BUCKET:?}" "${STAGE_CDN_DISTRIBUTION_ID:?}"'
+      - n "$(cat .nvmrc)" || (npm install -g n@10.2.0 && n "$(cat .nvmrc)")
+      - npm ci
   build:
+    on-failure: ABORT
     commands:
-      # create RESTORE Cboard Stage build
-      - export REACT_APP_AZURE_INST_KEY='874487ac-304c-4160-b8f3-a221541eab61'
-      - export REACT_APP_AZURE_SPEECH_KEY='910a3256e6aa4b4daf631cd0f550c995'
-      - export REACT_APP_AZURE_SPEECH_SERVICE_REGION='eastus'
-      - export REACT_APP_DEV_API_URL="https://api-cboard.stage.restoreskills.com"
-      - CBOARD_ENV=stage yarn build
-      # backup for Stage deployment
+      - REACT_APP_DEV_API_URL="https://api-cboard.stage.restoreskills.com" npm run build
       - mv ./build ./build_stage
-      # create production build from the same code base
-      - export REACT_APP_AZURE_INST_KEY='874487ac-304c-4160-b8f3-a221541eab61'
-      - export REACT_APP_AZURE_SPEECH_KEY='910a3256e6aa4b4daf631cd0f550c995'
-      - export REACT_APP_AZURE_SPEECH_SERVICE_REGION='eastus'
-      - export REACT_APP_DEV_API_URL="https://api-cboard.restoreskills.com"
-      - CBOARD_ENV=prod yarn build
-      # tarball for artifactory to deploy upon aproval
-      - tar -cvf ./restoreskills-cboard-latest.tar ./build
+      # production, from the same code
+      - REACT_APP_DEV_API_URL="https://api-cboard.restoreskills.com" npm run build
+      # They hold all of our source code. The bucket is public.
+      - find ./build ./build_stage -name '*.map' -delete
+      # deployed by production_buildspec.yml once it is approved
+      - tar -cf ./restoreskills-cboard-latest.tar ./build
   post_build:
     commands:
-      # deploy RESTORE CBOARD STAGE
-      - aws s3 rm s3://$STAGE_S3_BUCKET --exclude user-media/* --recursive
-      - aws s3 cp ./build_stage s3://$STAGE_S3_BUCKET --recursive --cache-control 'no-cache'
-      - aws cloudfront create-invalidation --distribution-id $STAGE_CDN_DISTRIBUTION_ID --paths "/*"
+      - test "$CODEBUILD_BUILD_SUCCEEDING" = 1
+      # New files first and old ones last, so that a failed upload leaves a working site
+      - aws s3 cp ./build_stage "s3://$STAGE_S3_BUCKET" --recursive --cache-control no-cache
+      - aws s3 sync ./build_stage "s3://$STAGE_S3_BUCKET" --delete --size-only --exclude "user-media/*" --cache-control no-cache
+      - aws cloudfront create-invalidation --distribution-id "$STAGE_CDN_DISTRIBUTION_ID" --paths "/*"
 artifacts:
   files:
     - ./restoreskills-cboard-latest.tar

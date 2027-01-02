@@ -1,20 +1,22 @@
 import JSZipUtils from 'jszip-utils';
 import JSZip from 'jszip';
+import localForage from 'localforage';
 import shortid from 'shortid';
 import { IMPORT_PATHS, CBOARD_EXT_PREFIX } from './Import.constants';
 import API from '../../../api';
 
 function toCamelCase(scString = '') {
   const find = /(_\w)/g;
-  const convertFn = matches => matches[1].toUpperCase();
+  const convertFn = (matches) => matches[1].toUpperCase();
 
   return scString.replace(find, convertFn);
 }
 
 async function readZip(file) {
-  const zipBlob = await new Promise(resolve => {
+  const zipBlob = await new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = event => {
+    reader.onerror = () => reject(reader.error);
+    reader.onload = (event) => {
       if (event.target.readyState === 2) {
         try {
           resolve(new Blob([reader.result]));
@@ -31,7 +33,7 @@ async function readZip(file) {
   }
 
   const filePath = URL.createObjectURL(zipBlob);
-  return new Promise(resolve => {
+  return new Promise((resolve) => {
     JSZipUtils.getBinaryContent(filePath, (err, data) => {
       if (err) {
         resolve(err);
@@ -67,63 +69,77 @@ function obfButtonToCboardButton(button) {
   return cboardButton;
 }
 
-async function getTilesData(obfBoard, boards = {}, images = {}) {
-  const tiles = await Promise.all(
-    obfBoard.buttons.map(async button => {
-      const tileButton = obfButtonToCboardButton(button);
-
-      if (button['load_board']) {
-        const loadBoardData = button['load_board'];
-        if (loadBoardData.path && boards[loadBoardData.path]) {
-          tileButton.loadBoard = boards[loadBoardData.path].id;
-        }
-      }
-
-      if (button['image_id']) {
-        let imageID = button['image_id'];
-        let image = obfBoard.images.find(image => image.id === imageID);
-
-        if (image) {
-          let imageData = image.data || null;
-          if (image['content_type'] && image.path && images[image.path]) {
-            // Certain OBF files have an incorrect MIME type for SVG files, so
-            // the resulting data URI cannot be rendered. We need to fix the
-            // MIME type ourselves.
-            const contentType =
-              image['content_type'] === 'image/svg'
-                ? 'image/svg+xml'
-                : image['content_type'];
-            imageData = `data:${contentType};base64,${images[image.path]}`;
-          }
-          if (image.url) {
-            tileButton.image = image.url;
-          }
-          if (imageData) {
-            let url = imageData;
-            try {
-              const apiURL = await API.uploadFromDataURL(url, imageID, true);
-              url = apiURL || url;
-            } catch (err) {
-              console.log(err.message);
-            } finally {
-              tileButton.image = url;
-            }
-          }
-        }
-      }
-
-      const extKeys = Object.keys(button).filter(k =>
-        k.startsWith(CBOARD_EXT_PREFIX)
-      );
-      extKeys.forEach(key => {
-        const tileKey = toCamelCase(key.slice(CBOARD_EXT_PREFIX.length));
-        tileButton[tileKey] = button[key];
-      });
-
-      return tileButton;
-    })
+function getArchivedImage(images, path) {
+  if (!images || !path || typeof path !== 'string') return;
+  const relative = path.replace(/^\/+/, '');
+  return (
+    images[path] || images[relative] || images[IMPORT_PATHS.images + relative]
   );
+}
 
+async function uploadImage(data, id) {
+  try {
+    return (await API.uploadFromDataURL(data, id, true)) || data;
+  } catch (err) {
+    console.warn('Could not upload imported image.', err);
+    return data;
+  }
+}
+
+function getImageUrl(image, images) {
+  const archived = getArchivedImage(images, image.path);
+  if (!archived || !image.content_type) {
+    return image.data ? uploadImage(image.data, image.id) : image.url;
+  }
+
+  // Cache the promise on the archive entry so concurrent tiles and later
+  // boards sharing this file also share the upload or its local fallback.
+  if (!archived.upload) {
+    const type =
+      image.content_type === 'image/svg' ? 'image/svg+xml' : image.content_type;
+    const data = `data:${type};base64,${archived.base64}`;
+    archived.upload = uploadImage(data, image.id);
+  }
+  return archived.upload;
+}
+
+const MAX_CONCURRENT_UPLOADS = 5;
+
+async function getTilesData(obfBoard, boards, images) {
+  const imagesById = new Map(
+    (obfBoard.images || []).map((image) => [image.id, image])
+  );
+  const toTile = async (button) => {
+    const tile = obfButtonToCboardButton(button);
+    const path = button.load_board?.path;
+    if (path && boards[path]) {
+      tile.loadBoard = boards[path].id;
+    }
+
+    const image = button.image_id != null && imagesById.get(button.image_id);
+    if (image) {
+      const url = await getImageUrl(image, images);
+      if (url) tile.image = url;
+    }
+
+    const extKeys = Object.keys(button).filter((k) =>
+      k.startsWith(CBOARD_EXT_PREFIX)
+    );
+    extKeys.forEach((key) => {
+      const tileKey = toCamelCase(key.slice(CBOARD_EXT_PREFIX.length));
+      tile[tileKey] = button[key];
+    });
+
+    return tile;
+  };
+
+  const tiles = [];
+  const { buttons } = obfBoard;
+  for (let i = 0; i < buttons.length; i += MAX_CONCURRENT_UPLOADS) {
+    const batch = buttons.slice(i, i + MAX_CONCURRENT_UPLOADS);
+    const batchTiles = await Promise.all(batch.map(toTile));
+    tiles.push(...batchTiles);
+  }
   return tiles;
 }
 
@@ -141,10 +157,14 @@ async function obfToCboard(obfBoard, boards = {}, images = {}, allBoards = []) {
     tiles
   };
 
-  const extKeys = Object.keys(obfBoard).filter(k =>
+  if (obfBoard.grid) {
+    board = { ...board, isFixed: true, grid: obfBoard.grid };
+  }
+
+  const extKeys = Object.keys(obfBoard).filter((k) =>
     k.startsWith(CBOARD_EXT_PREFIX)
   );
-  extKeys.forEach(key => {
+  extKeys.forEach((key) => {
     const tileKey = toCamelCase(key.slice(CBOARD_EXT_PREFIX.length));
     board[tileKey] = obfBoard[key];
   });
@@ -163,7 +183,7 @@ async function obfToCboard(obfBoard, boards = {}, images = {}, allBoards = []) {
 
 function getBoardsIds(boards) {
   const allBoardsIds = [];
-  boards.forEach(board => {
+  boards.forEach((board) => {
     if (typeof board.id !== 'undefined') {
       allBoardsIds.push(board.id);
     }
@@ -177,15 +197,19 @@ function getBoardsIds(boards) {
 export async function cboardImportAdapter(file, intl, allBoards) {
   const reader = new FileReader();
   return new Promise((resolve, reject) => {
-    reader.onload = async event => {
+    reader.onerror = () => reject(reader.error);
+    reader.onload = async (event) => {
       if (event.target.readyState === 2) {
         try {
           const boards = JSON.parse(reader.result);
           const allBoardsIds = getBoardsIds(allBoards);
-          const fboards = boards.filter(board => (typeof board.ext_cboard_hidden === 'undefined' ||
-            !board.ext_cboard_hidden) &&
-            board.id !== 'root' &&
-            !allBoardsIds.includes(board.id));
+          const fboards = boards.filter(
+            (board) =>
+              (typeof board.ext_cboard_hidden === 'undefined' ||
+                !board.ext_cboard_hidden) &&
+              board.id !== 'root' &&
+              !allBoardsIds.includes(board.id)
+          );
           resolve(fboards);
         } catch (err) {
           reject(err);
@@ -204,16 +228,16 @@ export async function obzImportAdapter(file, intl, allBoards) {
 
   const keys = Object.keys(zipFile.files);
   const boardKeys = keys.filter(
-    k => !zipFile.files[k].dir && k.endsWith(IMPORT_PATHS.boards)
+    (k) => !zipFile.files[k].dir && k.endsWith(IMPORT_PATHS.boards)
   );
   const imageKeys = keys.filter(
-    k => !zipFile.files[k].dir && k.startsWith(IMPORT_PATHS.images)
+    (k) => !zipFile.files[k].dir && k.startsWith(IMPORT_PATHS.images)
   );
   const boards = {};
-  const images = {};
+  const images = Object.create(null);
   const allBoardsIds = getBoardsIds(allBoards);
   await Promise.all(
-    keys.map(async k => {
+    keys.map(async (k) => {
       const isBoard = boardKeys.indexOf(k) >= 0;
 
       if (!isBoard && imageKeys.indexOf(k) < 0) {
@@ -235,11 +259,14 @@ export async function obzImportAdapter(file, intl, allBoards) {
           ) {
             boards[k] = tempBoard;
           }
-        } else {
-          if (k.startsWith('images//')) {
-            images[k.substring(7)] = result;
-          } else {
-            images[k] = result;
+        } else if (result) {
+          const entry = { base64: result };
+          images[k] = entry;
+          // Legacy Cboard stored "/custom/..." in the board and "images//custom/..."
+          // in the zip. Keep JSZip's normalized key and alias the original reference.
+          const originalName = zipFile.files[k].unsafeOriginalName || k;
+          if (originalName.startsWith('images//')) {
+            images[originalName.slice(IMPORT_PATHS.images.length)] = entry;
           }
         }
       } catch (e) {}
@@ -259,25 +286,30 @@ export async function obzImportAdapter(file, intl, allBoards) {
 
 export async function obfImportAdapter(file, intl, allBoards) {
   const reader = new FileReader();
-  const jsonFile = await new Promise(resolve => {
-    reader.onload = event => {
+  const jsonFile = await new Promise((resolve, reject) => {
+    reader.onerror = () => reject(reader.error);
+    reader.onload = (event) => {
       if (event.target.readyState === 2) {
         try {
           const jsonFile = JSON.parse(reader.result);
           resolve(jsonFile);
         } catch (err) {
-          resolve(err);
+          reject(err);
         }
       }
     };
     reader.readAsText(file);
   });
 
-  if (typeof jsonFile !== 'object') {
-    throw new Error(jsonFile);
+  if (
+    jsonFile === null ||
+    typeof jsonFile !== 'object' ||
+    Array.isArray(jsonFile)
+  ) {
+    throw new Error('The OBF file does not contain a board object');
   }
 
-  const board = await obfToCboard(jsonFile, {}, {}, allBoards);
+  const board = await obfToCboard(jsonFile, {}, Object.create(null), allBoards);
   if (board) {
     return [board];
   }
@@ -296,21 +328,26 @@ export async function requestQuota(json) {
         await new Promise((resolve, reject) => {
           navigator.webkitPersistentStorage.requestQuota(
             size * 2,
-            grantedSize => {
+            (grantedSize) => {
               if (grantedSize >= size) {
                 resolve();
               } else {
                 reject(`Granted size is below the limit: ${grantedSize}`);
               }
             },
-            err => reject(`Request quota error: ${err}`)
+            (err) => reject(`Request quota error: ${err}`)
           );
         });
       } catch (e) {
         throw new Error(e);
       }
     } else {
-      throw new Error("Can't request quota");
+      // IndexedDB manages its own quota. Keep the size limit if localForage
+      // fell back to a smaller store such as localStorage.
+      await localForage.ready();
+      if (localForage.driver() !== localForage.INDEXEDDB) {
+        throw new Error("Can't request quota");
+      }
     }
   }
 

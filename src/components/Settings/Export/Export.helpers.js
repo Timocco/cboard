@@ -2,7 +2,7 @@ import JSZip from 'jszip';
 import axios from 'axios';
 import moment from 'moment';
 import pdfMake from 'pdfmake/build/pdfmake';
-import pdfFonts from 'pdfmake/build/vfs_fonts';
+import pdfFonts from '../../../vfs_fonts';
 import { saveAs } from 'file-saver';
 import {
   EXPORT_CONFIG_BY_TYPE,
@@ -13,7 +13,16 @@ import {
   CBOARD_EXT_PROPERTIES,
   CBOARD_ZIP_OPTIONS,
   NOT_FOUND_IMAGE,
-  EMPTY_IMAGE
+  EMPTY_IMAGE,
+  PDF_GRID_BORDER,
+  FONTS,
+  PICSEEPAL_GRID_WIDTH,
+  PDF_GRID_WIDTH,
+  PDF_BORDER_WIDTH,
+  PICSEEPAL_IMAGES_WIDTH,
+  PDF_IMAGES_WIDTH,
+  SMALL_FONT_SIZE,
+  LARGE_FONT_SIZE
 } from './Export.constants';
 import {
   LABEL_POSITION_ABOVE,
@@ -22,29 +31,45 @@ import {
 import {
   isAndroid,
   isCordova,
+  isIOS,
   requestCvaWritePermissions,
   writeCvaFile
 } from '../../../cordova-util';
 import { getStore } from '../../../store';
 import * as _ from 'lodash';
 import mime from 'mime-types';
-import mongoose from 'mongoose';
 import * as utils from '../../../components/FixedGrid/utils';
 
 pdfMake.vfs = pdfFonts.pdfMake.vfs;
 
 const imageElement = new Image();
 
+function generateObzImageId() {
+  const bytes = window.crypto.getRandomValues(new Uint8Array(12));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join(
+    ''
+  );
+}
+
+function getObzImagePath(source, imageId, contentType) {
+  // Reuse bundled symbols across tiles. Custom images need unique names
+  // because board names and tile labels can repeat.
+  if (source.startsWith('/symbols/')) return `images${source}`;
+
+  const extension = mime.extension(contentType);
+  return `images/custom/${imageId}${extension ? '.' + extension : ''}`;
+}
+
 function toSnakeCase(str) {
-  const value = str.replace(/([A-Z])/g, $1 => '_' + $1.toLowerCase());
+  const value = str.replace(/([A-Z])/g, ($1) => '_' + $1.toLowerCase());
   return value.startsWith('_') ? value.slice(1) : value;
 }
 
 function getOBFButtonProps(tile = {}, intl) {
   const button = {};
 
-  const tileExtProps = CBOARD_EXT_PROPERTIES.filter(key => !!tile[key]);
-  tileExtProps.forEach(key => {
+  const tileExtProps = CBOARD_EXT_PROPERTIES.filter((key) => !!tile[key]);
+  tileExtProps.forEach((key) => {
     const keyWithPrefix = `${CBOARD_EXT_PREFIX}${toSnakeCase(key)}`;
     button[keyWithPrefix] = tile[key];
   });
@@ -117,6 +142,18 @@ export async function getDataUri(url) {
   }
 }
 
+async function loadOpenBoardImage(source, id, embed) {
+  const url = isCordova() && source.startsWith('/') ? `.${source}` : source;
+  const response = url.startsWith('data:')
+    ? getBase64Image(url)
+    : await getDataUri(url);
+  if (!response || embed) return response;
+
+  // Keep only the bytes and metadata needed by the archive.
+  const { ab, content_type } = response;
+  return { ab, content_type, path: getObzImagePath(source, id, content_type) };
+}
+
 /**
  * Generate the contents of an OBF file for a single board, and get the
  * associated images.
@@ -124,30 +161,39 @@ export async function getDataUri(url) {
  * @param boardsMap A map of boards by id.
  * @param board The board to export.
  * @param intl
+ * @param imageCache Shared across all boards in one export.
  * @param embed Whether or not to embed images directly in the OBF file. Should
  *              be true when we're exporting a single board, as we won't generate
  *              an OBZ archive.
  */
 // TODO: Embed sounds as well.
-async function boardToOBF(boardsMap, board = {}, intl, { embed = false }) {
-  if (!board.tiles || board.tiles.length < 1) {
+async function boardToOBF(
+  boardsMap,
+  board = {},
+  intl,
+  { embed = false, imageCache = new Map() }
+) {
+  if (!board.tiles) {
     return { obf: null, images: null };
   }
+  const columns =
+    board.isFixed && board.grid ? board.grid.columns : CBOARD_COLUMNS;
 
   const images = {};
   const fetchedImages = {};
-  const grid = new Array(Math.ceil(board.tiles.length / CBOARD_COLUMNS));
+  const grid =
+    board.isFixed && board.grid && board.grid.order
+      ? board.grid.order
+      : new Array(Math.ceil(board.tiles.length / columns));
   let currentRow = 0;
   const buttons = await Promise.all(
     board.tiles.map(async (tile, i) => {
-      currentRow =
-        i >= (currentRow + 1) * CBOARD_COLUMNS ? currentRow + 1 : currentRow;
-
       if (tile) {
-        if (grid[currentRow]) {
+        if (!board.isFixed) {
+          currentRow =
+            i >= (currentRow + 1) * columns ? currentRow + 1 : currentRow;
+          grid[currentRow] = grid[currentRow] || [];
           grid[currentRow].push(tile.id);
-        } else {
-          grid[currentRow] = [tile.id];
         }
 
         const button = {
@@ -156,45 +202,30 @@ async function boardToOBF(boardsMap, board = {}, intl, { embed = false }) {
         };
 
         if (tile.image && tile.image.length) {
-          // Cordova path cannot be absolute
-          const image =
-            isCordova() && tile.image && tile.image.search('/') === 0
-              ? `.${tile.image}`
-              : tile.image;
-
-          const imageResponse = image.startsWith('data:')
-            ? getBase64Image(image)
-            : await getDataUri(image);
-
-          const getCustomImagePath = () => {
-            const components = [
-              'custom',
-              board.name || board.nameKey,
-              tile.label || tile.labelKey || tile.id
-            ];
-            const extension = mime.extension(imageResponse['content_type']);
-            return `/${_.join(components, '/')}.${extension}`;
-          };
-
-          const path = image.startsWith('data:')
-            ? getCustomImagePath()
-            : isCordova()
-            ? ''
-            : image.startsWith('/')
-            ? image
-            : `/${image}`;
+          const imageID = generateObzImageId();
+          let imageResponse;
+          try {
+            // Different buttons keep their own IDs but share one file per source.
+            if (!imageCache.has(tile.image)) {
+              imageCache.set(
+                tile.image,
+                loadOpenBoardImage(tile.image, imageID, embed)
+              );
+            }
+            imageResponse = await imageCache.get(tile.image);
+          } catch (err) {
+            console.warn(`Skipping image for tile ${tile.id}.`, err);
+          }
 
           if (imageResponse) {
-            const imageID = new mongoose.Types.ObjectId().toString();
-            fetchedImages[imageID] = _.defaults({ path }, imageResponse);
+            const { ab, content_type: contentType, data, path } = imageResponse;
+            if (path) fetchedImages[imageID] = { path, ab };
             button['image_id'] = imageID;
             images[imageID] = {
               id: imageID,
-              // If images are embedded and we're generating a single OBF
-              // file, the path is unnecessary.
-              path: embed ? undefined : path,
-              data: embed ? imageResponse.data : undefined,
-              content_type: imageResponse['content_type'],
+              path,
+              data: embed ? data : undefined,
+              content_type: contentType,
               width: 300,
               height: 300
             };
@@ -216,8 +247,14 @@ async function boardToOBF(boardsMap, board = {}, intl, { embed = false }) {
     })
   );
 
-  if (grid.length >= 1) {
-    const lastGridRowDiff = CBOARD_COLUMNS - grid[grid.length - 1].length;
+  // A board with no tiles gets one empty row, the fewest a board can have,
+  // so it imports as a board that can take new tiles.
+  if (grid.length === 0) {
+    grid.push([]);
+  }
+
+  if (Array.isArray(grid[grid.length - 1])) {
+    const lastGridRowDiff = columns - grid[grid.length - 1].length;
     if (lastGridRowDiff > 0) {
       const emptyButtons = new Array(lastGridRowDiff).map(() => null);
       grid[grid.length - 1] = grid[grid.length - 1].concat(emptyButtons);
@@ -235,7 +272,7 @@ async function boardToOBF(boardsMap, board = {}, intl, { embed = false }) {
       sounds: [],
       grid: {
         rows: grid.length,
-        columns: CBOARD_COLUMNS,
+        columns: columns,
         order: grid
       },
       description_html: board.nameKey
@@ -244,9 +281,9 @@ async function boardToOBF(boardsMap, board = {}, intl, { embed = false }) {
     };
 
     const boardExtProps = CBOARD_EXT_PROPERTIES.filter(
-      key => typeof board[key] !== 'undefined'
+      (key) => typeof board[key] !== 'undefined'
     );
-    boardExtProps.forEach(key => {
+    boardExtProps.forEach((key) => {
       const keyWithPrefix = `${CBOARD_EXT_PREFIX}${toSnakeCase(key)}`;
       obf[keyWithPrefix] = board[key];
     });
@@ -261,17 +298,21 @@ function getPDFTileData(tile, intl) {
   const label = tile.label || tile.labelKey || '';
   return {
     label: label.length ? intl.formatMessage({ id: label }) : label,
-    image: tile.image || ''
+    image: tile.image || '',
+    backgroundColor: tile.backgroundColor || ''
   };
 }
 
 async function toDataURL(url, styles = {}, outputFormat = 'image/jpeg') {
   return new Promise((resolve, reject) => {
     imageElement.crossOrigin = 'Anonymous';
-    imageElement.onload = function() {
+    imageElement.onload = function () {
       const canvas = document.createElement('CANVAS');
       const ctx = canvas.getContext('2d');
-      const backgroundColor = styles.backgroundColor || 'white';
+      const backgroundColor =
+        styles.backgroundColor === '#d9d9d9'
+          ? 'white'
+          : styles.backgroundColor || 'white';
       const borderColor = styles.borderColor || null;
       canvas.height = 150;
       canvas.width = 150;
@@ -309,7 +350,7 @@ async function toDataURL(url, styles = {}, outputFormat = 'image/jpeg') {
       const dataURL = canvas.toDataURL(outputFormat);
       resolve(dataURL);
     };
-    imageElement.onerror = function() {
+    imageElement.onerror = function () {
       reject(new Error('Getting remote image failed'));
     };
     // Cordova path cannot be absolute
@@ -330,30 +371,89 @@ async function toDataURL(url, styles = {}, outputFormat = 'image/jpeg') {
   });
 }
 
-async function generatePDFBoard(board, intl, breakPage = true) {
-  const header = board.name || '';
+pdfMake.tableLayouts = {
+  pdfGridLayout: {
+    hLineWidth: function (i, node) {
+      return PDF_BORDER_WIDTH;
+    },
+    vLineWidth: function (i) {
+      return PDF_BORDER_WIDTH;
+    },
+    hLineColor: function (i) {
+      return '#ffffff';
+    },
+    vLineColor: function (i) {
+      return '#ffffff';
+    },
+    paddingLeft: function (i) {
+      return 0;
+    },
+    paddingRight: function (i, node) {
+      return 0;
+    }
+  }
+};
+
+function getCellWidths(columns, picsee = false) {
+  const GRID_WIDTH = picsee ? PICSEEPAL_GRID_WIDTH : PDF_GRID_WIDTH;
+  const cellWidht = (GRID_WIDTH - PDF_BORDER_WIDTH * columns) / columns;
+  const cellWidths = new Array(columns).fill(cellWidht);
+  return cellWidths;
+}
+
+async function generatePDFBoard(
+  board,
+  intl,
+  breakPage = true,
+  picsee = false,
+  labelFontSize
+) {
+  const header = {
+    absolutePosition: { x: 0, y: 5 },
+    text: board.name || '',
+    alignment: 'center',
+    fontSize: 8
+  };
+
   const columns =
     board.isFixed && board.grid ? board.grid.columns : CBOARD_COLUMNS;
   const rows = board.isFixed && board.grid ? board.grid.rows : CBOARD_ROWS;
+
+  const cellWidths = getCellWidths(columns, picsee);
+
   const table = {
     table: {
-      widths: '*',
+      widths: cellWidths,
       body: [{}]
     },
-    layout: 'noBorders'
+    layout: 'pdfGridLayout'
   };
 
   if (breakPage) {
-    table.pageBreak = 'after';
+    picsee ? (table.pageBreak = 'before') : (header.pageBreak = 'before');
   }
 
   if (!board.tiles || !board.tiles.length) {
-    return [header, table];
+    return picsee ? [table] : [header, table];
   }
 
   const grid = board.isFixed
-    ? await generateFixedBoard(board, rows, columns, intl, table)
-    : await generateNonFixedBoard(board, rows, columns, intl, table);
+    ? await generateFixedBoard(
+        board,
+        rows,
+        columns,
+        intl,
+        picsee,
+        labelFontSize
+      )
+    : await generateNonFixedBoard(
+        board,
+        rows,
+        columns,
+        intl,
+        picsee,
+        labelFontSize
+      );
 
   const lastGridRowDiff = columns - grid[grid.length - 2].length; // labels row
   if (lastGridRowDiff > 0) {
@@ -364,7 +464,7 @@ async function generatePDFBoard(board, intl, breakPage = true) {
 
   table.table.body = grid;
 
-  return [header, table];
+  return picsee ? [table] : [header, table];
 }
 
 function chunks(array, size) {
@@ -378,7 +478,14 @@ function chunks(array, size) {
   return results;
 }
 
-async function generateFixedBoard(board, rows, columns, intl) {
+async function generateFixedBoard(
+  board,
+  rows,
+  columns,
+  intl,
+  picsee = false,
+  labelFontSize
+) {
   let currentRow = 0;
   let cont = 0;
 
@@ -408,17 +515,19 @@ async function generateFixedBoard(board, rows, columns, intl) {
         columnIndex++
       ) {
         const tileId = order[rowIndex][columnIndex];
-        let tile = board.tiles.find(tile => tile.id === tileId);
+        let tile = board.tiles.find((tile) => tile.id === tileId);
         if (tile === undefined) {
           tile = defaultTile;
         }
         currentRow =
           cont >= (currentRow + 1) * columns ? currentRow + 1 : currentRow;
         let pageBreak = false;
+
         if (
-          (currentRow + 1) % rows === 0 &&
+          (currentRow + 1) % rows === 1 &&
           pages.length > 0 &&
-          currentRow + 1 < pages.length * rows
+          currentRow + 1 < pages.length * rows &&
+          currentRow !== 0
         ) {
           pageBreak = true;
         }
@@ -430,7 +539,9 @@ async function generateFixedBoard(board, rows, columns, intl) {
           rows,
           columns,
           currentRow,
-          pageBreak
+          pageBreak,
+          picsee,
+          labelFontSize
         );
         cont++;
       }
@@ -439,7 +550,14 @@ async function generateFixedBoard(board, rows, columns, intl) {
   return grid;
 }
 
-async function generateNonFixedBoard(board, rows, columns, intl) {
+async function generateNonFixedBoard(
+  board,
+  rows,
+  columns,
+  intl,
+  picsee = false,
+  labelFontSize
+) {
   // Do a grid with 2n rows
   const grid = new Array(Math.ceil(board.tiles.length / columns) * 2);
   let currentRow = 0;
@@ -448,7 +566,29 @@ async function generateNonFixedBoard(board, rows, columns, intl) {
     // Wait for previous tile
     await prev;
     currentRow = i >= (currentRow + 1) * columns ? currentRow + 1 : currentRow;
-    return await addTileToGrid(tile, intl, grid, rows, columns, currentRow);
+
+    // Add a page break when we reach the maximum number of rows on the
+    // current page.
+    let pageBreak = false;
+    if (
+      (currentRow + 1) % rows === 1 &&
+      currentRow + 1 > rows &&
+      currentRow !== 0
+    ) {
+      pageBreak = true;
+    }
+
+    return await addTileToGrid(
+      tile,
+      intl,
+      grid,
+      rows,
+      columns,
+      currentRow,
+      pageBreak,
+      picsee,
+      labelFontSize
+    );
   }, Promise.resolve());
   return grid;
 }
@@ -460,7 +600,9 @@ const addTileToGrid = async (
   rows,
   columns,
   currentRow,
-  pageBreak = false
+  pageBreak = false,
+  picsee = false,
+  labelFontSize
 ) => {
   const { label, image } = getPDFTileData(tile, intl);
   const fixedRow = currentRow * 2;
@@ -486,39 +628,70 @@ const addTileToGrid = async (
       dataURL = NOT_FOUND_IMAGE;
     }
   }
+
+  const rgbToHex = (rgbBackgroundColor) => {
+    return (
+      '#' +
+      rgbBackgroundColor
+        .slice(4, -1)
+        .split(',')
+        .map((x) => (+x).toString(16).padStart(2, 0))
+        .join('')
+    );
+  };
+
+  // Tiles imported from other tools can lack a colour: print them on white.
+  const backgroundColor = tile.backgroundColor || '#FFFFFF';
+  const hexBackgroundColor = backgroundColor.startsWith('#')
+    ? backgroundColor === '#d9d9d9'
+      ? '#FFFFFF'
+      : backgroundColor
+    : rgbToHex(backgroundColor);
+
+  const labelPosition =
+    getDisplaySettings().labelPosition || LABEL_POSITION_BELOW;
+
   imageData = {
     image: dataURL,
     alignment: 'center',
-    width: '100'
+    width: '100',
+    fillColor: hexBackgroundColor,
+    border: PDF_GRID_BORDER[labelPosition].imageData
   };
 
   const labelData = {
     text: label,
-    alignment: 'center'
+    alignment: 'center',
+    fontSize: labelFontSize,
+    fillColor: hexBackgroundColor,
+    border: PDF_GRID_BORDER[labelPosition].labelData
   };
 
-  if (11 === columns || columns === 12 || rows >= 6) {
-    imageData.width = '59';
-    labelData.fontSize = 9;
-  } else if (9 === columns || columns === 10 || rows === 5) {
-    imageData.width = '70';
-  } else if (7 === columns || columns === 8) {
-    imageData.width = '90';
+  const IMG_WIDTH = picsee ? PICSEEPAL_IMAGES_WIDTH : PDF_IMAGES_WIDTH;
+
+  imageData.width = Math.min(IMG_WIDTH.column[columns], IMG_WIDTH.row[rows]);
+
+  if (imageData.width <= 45) {
+    if (imageData.width <= 37) {
+      labelData.fontSize = 7;
+    } else if (imageData.width <= 40) {
+      labelData.fontSize = 8;
+    } else if (imageData.width <= 45) {
+      labelData.fontSize = 9;
+    }
+
+    if (labelFontSize === SMALL_FONT_SIZE)
+      labelData.fontSize = labelData.fontSize - 2;
+    if (labelFontSize === LARGE_FONT_SIZE)
+      labelData.fontSize = labelData.fontSize + 2;
   }
 
-  const displaySettings = getDisplaySettings();
   let value1,
     value2 = {};
-  if (
-    displaySettings.labelPosition &&
-    displaySettings.labelPosition === LABEL_POSITION_BELOW
-  ) {
+  if (labelPosition === LABEL_POSITION_BELOW) {
     value1 = imageData;
     value2 = labelData;
-  } else if (
-    displaySettings.labelPosition &&
-    displaySettings.labelPosition === LABEL_POSITION_ABOVE
-  ) {
+  } else if (labelPosition === LABEL_POSITION_ABOVE) {
     value2 = imageData;
     value1 = labelData;
   } else {
@@ -530,7 +703,7 @@ const addTileToGrid = async (
   // Add a page break when we reach the maximum number of rows on the
   // current page.
   if (pageBreak) {
-    value2.pageBreak = 'after';
+    value1.pageBreak = 'before';
   }
 
   if (grid[fixedRow]) {
@@ -581,11 +754,10 @@ export async function openboardExportOneAdapter(board, intl) {
   });
 
   if (content) {
-    // TODO: Remove illegal characters from the board name.
     const prefix = getDatetimePrefix() + board.name + ' ';
-    if (isAndroid()) {
+    if (isAndroid() || isIOS()) {
       requestCvaWritePermissions();
-      writeCvaFile('Download/' + prefix + 'board.obf', content);
+      await writeCvaFile(prefix + 'board.obf', content);
     } else {
       saveAs(content, prefix + 'board.obf');
     }
@@ -596,6 +768,7 @@ export async function openboardExportManyAdapter(boards = [], intl) {
   const boardsLength = boards.length;
   const boardsForManifest = {};
   const imagesMap = {};
+  const imageCache = new Map();
   const zip = new JSZip();
 
   const boardsMap = boards.reduce((prev, current) => {
@@ -606,22 +779,24 @@ export async function openboardExportManyAdapter(boards = [], intl) {
   for (let i = 0; i < boardsLength; i++) {
     const board = boards[i];
     const boardMapFilename = `boards/${board.id}.obf`;
-    const { obf, images } = await boardToOBF(boardsMap, board, intl, {
-      embed: false
-    });
-
-    if (!obf) {
+    let result;
+    try {
+      result = await boardToOBF(boardsMap, board, intl, { imageCache });
+    } catch (err) {
+      console.warn(`Skipping board ${board.id} during OpenBoard export.`, err);
       continue;
     }
+
+    const { obf, images } = result;
+    if (!obf) continue;
 
     zip.file(boardMapFilename, JSON.stringify(obf, null, 2));
 
     const imagesKeys = Object.keys(images);
-    imagesKeys.forEach(key => {
+    imagesKeys.forEach((key) => {
       const image = images[key];
-      const imageFilename = `images/${image.path}`;
-      zip.file(imageFilename, image.ab);
-      imagesMap[key] = imageFilename;
+      if (!zip.file(image.path)) zip.file(image.path, image.ab);
+      imagesMap[key] = image.path;
     });
 
     boardsForManifest[board.id] = boardMapFilename;
@@ -642,24 +817,16 @@ export async function openboardExportManyAdapter(boards = [], intl) {
 
   zip.file('manifest.json', JSON.stringify(manifest, null, 2));
 
-  zip.generateAsync(CBOARD_ZIP_OPTIONS).then(content => {
-    if (content) {
-      let prefix = getDatetimePrefix();
-      if (boards.length === 1) {
-        prefix = prefix + boards[0].name + ' ';
-      } else {
-        prefix = prefix + 'boardsset ';
-      }
-      if (isAndroid()) {
-        requestCvaWritePermissions();
-        const name =
-          'Download/' + prefix + EXPORT_CONFIG_BY_TYPE.openboard.filename;
-        writeCvaFile(name, content);
-      } else {
-        saveAs(content, prefix + EXPORT_CONFIG_BY_TYPE.openboard.filename);
-      }
-    }
-  });
+  const content = await zip.generateAsync(CBOARD_ZIP_OPTIONS);
+  const name = boards.length === 1 ? boards[0].name : 'boardsset';
+  const filename =
+    getDatetimePrefix() + name + ' ' + EXPORT_CONFIG_BY_TYPE.openboard.filename;
+  if (isAndroid() || isIOS()) {
+    requestCvaWritePermissions();
+    await writeCvaFile(filename, content);
+  } else {
+    saveAs(content, filename);
+  }
 }
 
 /**
@@ -679,7 +846,7 @@ export async function openboardExportManyAdapter(boards = [], intl) {
  * @returns {Array<Object>} The board and its subfolders.
  */
 function getNestedBoards(allBoards, rootBoardId) {
-  const boardsMap = _.fromPairs(_.map(allBoards, b => [b.id, b]));
+  const boardsMap = _.fromPairs(_.map(allBoards, (b) => [b.id, b]));
 
   const unseen = [rootBoardId];
   const nestedBoardIds = [rootBoardId];
@@ -687,18 +854,18 @@ function getNestedBoards(allBoards, rootBoardId) {
   while (!_.isEmpty(unseen)) {
     const curr = unseen.pop();
     const tiles = _.get(boardsMap[curr], 'tiles');
-    _.forEach(tiles, tile => {
+    _.forEach(tiles, (tile) => {
       const id = tile.loadBoard;
       // The second check is necessary to handle cycles (for example,
       // A -> B -> A).
-      if (id && !_.includes(nestedBoardIds, id)) {
+      if (id && boardsMap[id] && !_.includes(nestedBoardIds, id)) {
         nestedBoardIds.push(id);
         unseen.push(id);
       }
     });
   }
 
-  return _.map(nestedBoardIds, id => boardsMap[id]);
+  return _.map(nestedBoardIds, (id) => boardsMap[id]);
 }
 
 export async function cboardExportAdapter(allBoards = [], board) {
@@ -715,10 +882,11 @@ export async function cboardExportAdapter(allBoards = [], board) {
     } else {
       prefix = prefix + 'boardsset ';
     }
-    if (isAndroid()) {
+    if (isAndroid() || isIOS()) {
       requestCvaWritePermissions();
-      const name = 'Download/' + prefix + EXPORT_CONFIG_BY_TYPE.cboard.filename;
-      writeCvaFile(name, jsonData);
+      const name = prefix + EXPORT_CONFIG_BY_TYPE.cboard.filename;
+      await writeCvaFile(name, jsonData);
+      return;
     }
     // TODO: Can we use `saveAs` here, like in the other adapters?
     // IE11 & Edge
@@ -742,18 +910,93 @@ export async function cboardExportAdapter(allBoards = [], board) {
   }
 }
 
-export async function pdfExportAdapter(boards = [], intl) {
+export async function pdfExportAdapter(
+  boards = [],
+  labelFontSize,
+  intl,
+  picsee = false
+) {
+  const font = definePDFfont(intl);
   const docDefinition = {
     pageSize: 'A4',
     pageOrientation: 'landscape',
     pageMargins: [20, 20],
-    content: []
+    content: [],
+    defaultStyle: {
+      font: font
+    }
   };
-  const lastBoardIndex = boards.length - 1;
+  if (picsee) {
+    docDefinition.background = function () {
+      return {
+        stack: [
+          {
+            absolutePosition: { x: 0, y: 3 },
+            text: [
+              {
+                text: '\nPicseePal compatible PDF',
+                fontSize: 18,
+                alignment: 'center'
+              }
+            ]
+          },
+          {
+            absolutePosition: { x: 0, y: 48 },
+            canvas: [
+              {
+                // rectangle showing PicseePal viewable area
+                type: 'rect',
+                x: 137.5,
+                y: 48,
+                w: 567,
+                h: 374.22,
+                r: 5,
+                lineColor: 'black'
+              },
+              {
+                // dashed line rectangle to cut
+                type: 'rect',
+                x: 101.65,
+                y: 11.5,
+                w: 638.7,
+                h: 447,
+                r: 55,
+                dash: { length: 5 },
+                lineColor: 'black'
+              }
+            ]
+          },
+          {
+            absolutePosition: {
+              x: 0,
+              y: 500
+            },
+            text: [
+              {
+                text: `\nPlease print on A4 / US Letter paper at 100% scale.
+                          Cut along dashed line before inserting into PicseePal device.`,
+                fontSize: 15,
+                alignment: 'center'
+              }
+            ]
+          }
+        ]
+      };
+    };
+
+    docDefinition.pageMargins = [144, 100, 144, 120];
+  }
+
   const content = await boards.reduce(async (prev, board, i) => {
     const prevContent = await prev;
-    const breakPage = i !== lastBoardIndex;
-    const boardPDFData = await generatePDFBoard(board, intl, breakPage);
+    const breakPage = i !== 0;
+    const boardPDFData = await generatePDFBoard(
+      board,
+      intl,
+      breakPage,
+      picsee,
+      labelFontSize
+    );
     return prevContent.concat(boardPDFData);
   }, Promise.resolve([]));
 
@@ -763,26 +1006,87 @@ export async function pdfExportAdapter(boards = [], intl) {
   if (pdfObj) {
     let prefix = getDatetimePrefix();
     if (content.length === 2) {
-      prefix = prefix + content[0] + ' ';
+      prefix = prefix + content[0].text + ' ';
     } else {
       prefix = prefix + 'boardsset ';
     }
-    if (isAndroid()) {
+    if (isAndroid() || isIOS()) {
       requestCvaWritePermissions();
-      pdfObj.getBuffer(buffer => {
-        var blob = new Blob([buffer], { type: 'application/pdf' });
-        const name = 'Download/' + prefix + EXPORT_CONFIG_BY_TYPE.pdf.filename;
-        writeCvaFile(name, blob);
-      });
+      const buffer = await generatePDF((resolve) => pdfObj.getBuffer(resolve));
+      const blob = new Blob([buffer], { type: 'application/pdf' });
+      const name = prefix + EXPORT_CONFIG_BY_TYPE.pdf.filename;
+      await writeCvaFile(name, blob);
     } else {
       // On a browser simply use download!
-      pdfObj.download(prefix + EXPORT_CONFIG_BY_TYPE.pdf.filename);
+      const dowloadPDF = (callback) =>
+        pdfObj.download(prefix + EXPORT_CONFIG_BY_TYPE.pdf.filename, callback);
+      await generatePDF(dowloadPDF);
     }
   }
 }
 
-export default {
+//To handle PDF generation errors
+function generatePDF(callback) {
+  return new Promise((resolve, reject) => {
+    function unhandled(e) {
+      reject(e);
+    }
+    setTimeout(() => {
+      window.removeEventListener('unhandledrejection', unhandled);
+      reject(new Error('timeout'));
+    }, 20000);
+    window.addEventListener('unhandledrejection', unhandled);
+    callback(resolve);
+  });
+}
+
+function definePDFfont(intl) {
+  const pdfFonts = { Roboto: FONTS['Roboto'] };
+  // change font according to locale
+  let font = 'Roboto';
+  switch (intl?.locale) {
+    case 'km':
+      font = 'Khmer';
+      break;
+    case 'ar':
+      font = 'Tajawal';
+      break;
+    case 'th':
+      font = 'Sarabun';
+      break;
+    case 'hi':
+      font = 'Hind';
+      break;
+    case 'he':
+      font = 'NotoSansHebrew';
+      break;
+    case 'ja':
+      font = 'NotoSansJP';
+      break;
+    case 'ko':
+      font = 'NotoSansKR';
+      break;
+    case 'ne':
+      font = 'AnekDevanagari';
+      break;
+    case 'zh':
+      font = 'NotoSansSC';
+      break;
+    case 'bn':
+      font = 'NotoSerifBengali';
+      break;
+    default:
+      font = 'Roboto';
+  }
+  pdfFonts[font] = FONTS[font];
+  pdfMake.fonts = pdfFonts;
+  return font;
+}
+
+const exportHelpers = {
   openboardExportAdapter,
   cboardExportAdapter,
   pdfExportAdapter
 };
+
+export default exportHelpers;

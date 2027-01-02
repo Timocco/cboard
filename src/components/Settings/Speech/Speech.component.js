@@ -10,8 +10,11 @@ import Menu from '@material-ui/core/Menu';
 import MenuItem from '@material-ui/core/MenuItem';
 import Slider from '@material-ui/core/Slider';
 import Chip from '@material-ui/core/Chip';
+import { CircularProgress, Button } from '@material-ui/core';
+import CloudIcon from '@material-ui/icons/Cloud';
 
 import FullScreenDialog from '../../UI/FullScreenDialog';
+import ApiKeyTextField from '../../UI/FormItems/ApiKeyTextField';
 import { isCordova } from '../../../cordova-util';
 import {
   MIN_PITCH,
@@ -19,14 +22,32 @@ import {
   INCREMENT_PITCH,
   MIN_RATE,
   MAX_RATE,
-  INCREMENT_RATE
+  INCREMENT_RATE,
+  MIN_ELEVENLABS_SPEED,
+  MAX_ELEVENLABS_SPEED,
+  INCREMENT_ELEVENLABS_SPEED,
+  MIN_ELEVENLABS_STABILITY,
+  MAX_ELEVENLABS_STABILITY,
+  INCREMENT_ELEVENLABS_STABILITY,
+  MIN_ELEVENLABS_SIMILARITY,
+  MAX_ELEVENLABS_SIMILARITY,
+  INCREMENT_ELEVENLABS_SIMILARITY,
+  MIN_ELEVENLABS_STYLE,
+  MAX_ELEVENLABS_STYLE,
+  INCREMENT_ELEVENLABS_STYLE
 } from './Speech.constants';
 import messages from './Speech.messages';
 import './Speech.css';
+import PremiumFeature from '../../PremiumFeature';
+import { ELEVEN_LABS } from '../../../providers/SpeechProvider/SpeechProvider.constants';
 
 const propTypes = {
   handleChangePitch: PropTypes.func,
   handleChangeRate: PropTypes.func,
+  handleChangeElevenLabsStability: PropTypes.func,
+  handleChangeElevenLabsSimilarity: PropTypes.func,
+  handleChangeElevenLabsStyle: PropTypes.func,
+  handleResetElevenLabsSettings: PropTypes.func,
   handleClickListItem: PropTypes.func,
   onMenuItemClick: PropTypes.func,
   handleVoiceClose: PropTypes.func,
@@ -37,26 +58,67 @@ const propTypes = {
   rate: PropTypes.number,
   selectedVoiceIndex: PropTypes.number,
   isVoiceOpen: PropTypes.bool.isRequired,
-  voice: PropTypes.object.isRequired
+  voice: PropTypes.object.isRequired,
+  elevenLabsSettings: PropTypes.object,
+  elevenLabsApiKey: PropTypes.string,
+  elevenLabsApiKeyConfigured: PropTypes.bool,
+  handleUpdateElevenLabsApiKey: PropTypes.func,
+  elevenLabsConnected: PropTypes.bool,
+  elevenLabsValidating: PropTypes.bool,
+  elevenLabsConnectionError: PropTypes.string
 };
 
-const styles = theme => ({
+const styles = (theme) => ({
   container: {
     display: 'flex',
     position: 'relative',
     justifyContent: 'center',
-    width: '100%'
+    flex: '0 0 40%',
+    minWidth: '150px',
+    [theme.breakpoints.up('sm')]: {
+      flex: '0 0 50%',
+      minWidth: '430px'
+    }
+  },
+  connectionIndicator: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: theme.spacing(1.5)
+  },
+  visuallyHidden: {
+    position: 'absolute',
+    width: 1,
+    height: 1,
+    padding: 0,
+    margin: -1,
+    overflow: 'hidden',
+    clip: 'rect(0 0 0 0)',
+    whiteSpace: 'nowrap',
+    border: 0
+  },
+  apiKeyInput: {
+    width: '200px',
+    [theme.breakpoints.up('sm')]: {
+      width: '300px'
+    },
+    '& .MuiTextField-root': {
+      width: '100%'
+    }
   }
 });
 
-const getVoiceLabel = voice => {
+const getVoiceLabel = (voice) => {
   if (!voice) {
     return undefined;
   }
   if (voice.name === 'srpski Crna Gora') {
     return voice.voiceURI;
   }
-  return isCordova() ? voice.name + ' - ' + voice.voiceURI : voice.name;
+  const isSerbianVoice = voice.lang?.startsWith('sr');
+  return isCordova() && !isSerbianVoice
+    ? voice.name + ' - ' + voice.voiceURI
+    : voice.name;
 };
 
 const Speech = ({
@@ -64,6 +126,10 @@ const Speech = ({
   classes,
   handleChangePitch,
   handleChangeRate,
+  handleChangeElevenLabsStability,
+  handleChangeElevenLabsSimilarity,
+  handleChangeElevenLabsStyle,
+  handleResetElevenLabsSettings,
   handleClickListItem,
   onMenuItemClick,
   handleVoiceClose,
@@ -74,7 +140,14 @@ const Speech = ({
   rate,
   selectedVoiceIndex,
   isVoiceOpen,
-  voice
+  voice,
+  elevenLabsSettings,
+  elevenLabsApiKey,
+  elevenLabsApiKeyConfigured,
+  handleUpdateElevenLabsApiKey,
+  elevenLabsConnected,
+  elevenLabsValidating,
+  elevenLabsConnectionError
 }) => (
   <div className="Speech">
     <FullScreenDialog
@@ -99,9 +172,14 @@ const Speech = ({
             />
           </ListItem>
           <ListItem
-            disabled={voice && voice.voiceSource === 'cloud' ? true : false}
+            disabled={
+              voice &&
+              (voice.voiceSource === 'cloud' ||
+                voice.voiceSource === ELEVEN_LABS)
+                ? true
+                : false
+            }
             divider
-            aria-label={intl.formatMessage(messages.pitch)}
           >
             <ListItemText
               primary={<FormattedMessage {...messages.pitch} />}
@@ -109,19 +187,26 @@ const Speech = ({
             />
             <div className={classes.container}>
               <Slider
+                aria-label={intl.formatMessage(messages.pitch)}
                 color="secondary"
                 value={pitch}
                 min={MIN_PITCH}
                 max={MAX_PITCH}
                 step={INCREMENT_PITCH}
                 onChange={handleChangePitch}
-                disabled={voice && voice.voiceSource === 'cloud' ? true : false}
+                disabled={
+                  voice &&
+                  (voice.voiceSource === 'cloud' ||
+                    voice.voiceSource === ELEVEN_LABS)
+                    ? true
+                    : false
+                }
               />
             </div>
           </ListItem>
           <ListItem
             disabled={voice && voice.voiceSource === 'cloud' ? true : false}
-            aria-label={intl.formatMessage(messages.rate)}
+            divider
           >
             <ListItemText
               className="Speech__ListItemText"
@@ -130,17 +215,219 @@ const Speech = ({
             />
             <div className={classes.container}>
               <Slider
+                aria-label={intl.formatMessage(messages.rate)}
                 color="secondary"
                 value={rate}
-                min={MIN_RATE}
-                max={MAX_RATE}
-                step={INCREMENT_RATE}
+                min={
+                  voice && voice.voiceSource === ELEVEN_LABS
+                    ? MIN_ELEVENLABS_SPEED
+                    : MIN_RATE
+                }
+                max={
+                  voice && voice.voiceSource === ELEVEN_LABS
+                    ? MAX_ELEVENLABS_SPEED
+                    : MAX_RATE
+                }
+                step={
+                  voice && voice.voiceSource === ELEVEN_LABS
+                    ? INCREMENT_ELEVENLABS_SPEED
+                    : INCREMENT_RATE
+                }
                 onChange={handleChangeRate}
                 disabled={voice && voice.voiceSource === 'cloud' ? true : false}
               />
             </div>
           </ListItem>
+
+          {voice?.voiceSource === ELEVEN_LABS && (
+            <>
+              <ListItem divider>
+                <ListItemText
+                  className="Speech__ListItemText"
+                  primary={
+                    <FormattedMessage {...messages.elevenLabsStability} />
+                  }
+                  secondary={
+                    <FormattedMessage
+                      {...messages.elevenLabsStabilityDescription}
+                    />
+                  }
+                />
+                <div className={classes.container}>
+                  <Slider
+                    aria-label={intl.formatMessage(
+                      messages.elevenLabsStability
+                    )}
+                    color="secondary"
+                    value={elevenLabsSettings?.stability ?? 0.5}
+                    min={MIN_ELEVENLABS_STABILITY}
+                    max={MAX_ELEVENLABS_STABILITY}
+                    step={INCREMENT_ELEVENLABS_STABILITY}
+                    onChange={handleChangeElevenLabsStability}
+                  />
+                </div>
+              </ListItem>
+              <ListItem divider>
+                <ListItemText
+                  className="Speech__ListItemText"
+                  primary={
+                    <FormattedMessage {...messages.elevenLabsSimilarity} />
+                  }
+                  secondary={
+                    <FormattedMessage
+                      {...messages.elevenLabsSimilarityDescription}
+                    />
+                  }
+                />
+                <div className={classes.container}>
+                  <Slider
+                    aria-label={intl.formatMessage(
+                      messages.elevenLabsSimilarity
+                    )}
+                    color="secondary"
+                    value={elevenLabsSettings?.similarity ?? 0.75}
+                    min={MIN_ELEVENLABS_SIMILARITY}
+                    max={MAX_ELEVENLABS_SIMILARITY}
+                    step={INCREMENT_ELEVENLABS_SIMILARITY}
+                    onChange={handleChangeElevenLabsSimilarity}
+                  />
+                </div>
+              </ListItem>
+              <ListItem divider>
+                <ListItemText
+                  className="Speech__ListItemText"
+                  primary={<FormattedMessage {...messages.elevenLabsStyle} />}
+                  secondary={
+                    <FormattedMessage
+                      {...messages.elevenLabsStyleDescription}
+                    />
+                  }
+                />
+                <div className={classes.container}>
+                  <Slider
+                    aria-label={intl.formatMessage(messages.elevenLabsStyle)}
+                    color="secondary"
+                    value={elevenLabsSettings?.style ?? 0.0}
+                    min={MIN_ELEVENLABS_STYLE}
+                    max={MAX_ELEVENLABS_STYLE}
+                    step={INCREMENT_ELEVENLABS_STYLE}
+                    onChange={handleChangeElevenLabsStyle}
+                  />
+                </div>
+              </ListItem>
+              <ListItem>
+                <div
+                  style={{
+                    width: '100%',
+                    display: 'flex',
+                    justifyContent: 'center',
+                    padding: '16px 0'
+                  }}
+                >
+                  <Button
+                    variant="outlined"
+                    color="secondary"
+                    onClick={handleResetElevenLabsSettings}
+                    size="small"
+                  >
+                    <FormattedMessage {...messages.resetToDefaults} />
+                  </Button>
+                </div>
+              </ListItem>
+            </>
+          )}
         </List>
+      </Paper>
+      <Paper style={{ marginTop: 10 }}>
+        <List>
+          <ListItem>
+            <ListItemText
+              primary={<FormattedMessage {...messages.elevenLabsApiKey} />}
+              secondary={
+                <FormattedMessage {...messages.elevenLabsApiKeyDescription} />
+              }
+            />
+            <div>
+              <div
+                style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
+              >
+                <div className={classes.apiKeyInput}>
+                  <ApiKeyTextField
+                    label=""
+                    name="elevenlabs-api-key"
+                    value={elevenLabsApiKey || ''}
+                    onChange={(e) => {
+                      handleUpdateElevenLabsApiKey(e.target.value || null);
+                    }}
+                    placeholder="sk-..."
+                    error={!!elevenLabsConnectionError}
+                  />
+                </div>
+                <span className={classes.connectionIndicator}>
+                  {elevenLabsValidating ? (
+                    <CircularProgress
+                      size={20}
+                      aria-label={intl.formatMessage(
+                        messages.elevenLabsValidating
+                      )}
+                    />
+                  ) : (
+                    <CloudIcon
+                      color={elevenLabsConnected ? 'primary' : 'disabled'}
+                      aria-hidden="true"
+                    />
+                  )}
+                </span>
+              </div>
+              <div role="status" aria-atomic="true">
+                {elevenLabsValidating ? (
+                  <span className={classes.visuallyHidden}>
+                    <FormattedMessage {...messages.elevenLabsValidating} />
+                  </span>
+                ) : elevenLabsConnectionError ? (
+                  <div style={{ color: '#f44336' }}>
+                    <FormattedMessage
+                      {...(elevenLabsConnectionError === 'INVALID_FORMAT'
+                        ? messages.elevenLabsApiKeyInvalid
+                        : elevenLabsConnectionError === 'UNAUTHORIZED'
+                          ? messages.elevenLabsApiKeyUnauthorized
+                          : messages.elevenLabsTestError)}
+                    />
+                  </div>
+                ) : elevenLabsConnected ? (
+                  <div style={{ color: '#1976d2' }}>
+                    <FormattedMessage {...messages.elevenLabsTestSuccess} />
+                  </div>
+                ) : (
+                  <span className={classes.visuallyHidden}>
+                    <FormattedMessage
+                      {...(elevenLabsApiKeyConfigured
+                        ? messages.elevenLabsApiKeyConfigured
+                        : messages.elevenLabsDisconnected)}
+                    />
+                  </span>
+                )}
+              </div>
+            </div>
+          </ListItem>
+        </List>
+        <div className="Speech__HelpText">
+          <FormattedMessage
+            {...messages.elevenLabsApiKeyHelp}
+            values={{
+              elevenLabsLink: (
+                <a
+                  href="https://elevenlabs.io"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: '#1976d2', textDecoration: 'none' }}
+                >
+                  elevenlabs.io
+                </a>
+              )
+            }}
+          />
+        </div>
       </Paper>
       {langVoices.length && (
         <Menu
@@ -149,20 +436,41 @@ const Speech = ({
           open={isVoiceOpen}
           onClose={handleVoiceClose}
         >
-          {langVoices.map((voice, index) => (
-            <MenuItem
-              key={index}
-              selected={index === selectedVoiceIndex}
-              onClick={() => onMenuItemClick(voice, index)}
-            >
-              <div className="Speech__VoiceMenuItemText">
-                <div className="Speech__VoiceLabel">{getVoiceLabel(voice)}</div>
-                {voice.voiceSource === 'cloud' && (
-                  <Chip label="online" size="small" color="secondary" />
-                )}
-              </div>
-            </MenuItem>
-          ))}
+          {langVoices.map((voice, index) => {
+            const key = voice.voiceURI || index;
+            const isPremium = voice.voiceSource === 'cloud';
+            const isOnline =
+              voice.voiceSource === 'cloud' ||
+              voice.voiceSource === 'elevenlabs';
+
+            const VoiceItem = (
+              <MenuItem
+                key={key}
+                selected={index === selectedVoiceIndex}
+                onClick={() => onMenuItemClick(voice, index)}
+              >
+                <div className="Speech__VoiceMenuItemText">
+                  <div className="Speech__VoiceLabel">
+                    {getVoiceLabel(voice)}
+                  </div>
+                  <div className="Speech__VoiceChips">
+                    {voice.voiceSource === 'elevenlabs' && (
+                      <Chip label="ElevenLabs" size="small" color="primary" />
+                    )}
+                    {isOnline && (
+                      <Chip label="online" size="small" color="secondary" />
+                    )}
+                  </div>
+                </div>
+              </MenuItem>
+            );
+
+            return isPremium ? (
+              <PremiumFeature key={key}>{VoiceItem}</PremiumFeature>
+            ) : (
+              VoiceItem
+            );
+          })}
         </Menu>
       )}
     </FullScreenDialog>

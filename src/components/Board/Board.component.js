@@ -1,8 +1,6 @@
 import React, { Component } from 'react';
 import PropTypes from 'prop-types';
-import keycode from 'keycode';
 import classNames from 'classnames';
-import CheckCircleIcon from '@material-ui/icons/CheckCircle';
 import { Scanner, Scannable } from 'react-scannable';
 import TextField from '@material-ui/core/TextField';
 import Button from '@material-ui/core/Button';
@@ -12,19 +10,11 @@ import DialogContent from '@material-ui/core/DialogContent';
 import DialogTitle from '@material-ui/core/DialogTitle';
 import Alert from '@material-ui/lab/Alert';
 
-import FixedGrid from '../FixedGrid';
-import Grid from '../Grid';
-import Symbol from './Symbol';
 import OutputContainer from './Output';
 import Navbar from './Navbar';
 import EditToolbar from './EditToolbar';
-import Tile from './Tile';
-import EmptyBoard from './EmptyBoard';
 import CommunicatorToolbar from '../Communicator/CommunicatorToolbar';
-import { DISPLAY_SIZE_GRID_COLS } from '../Settings/Display/Display.constants';
-import NavigationButtons from '../NavigationButtons';
-import EditGridButtons from '../EditGridButtons';
-import { DEFAULT_ROWS_NUMBER, DEFAULT_COLUMNS_NUMBER } from './Board.constants';
+import BoardGrid from './BoardGrid/BoardGrid.component';
 
 import { Link } from 'react-router-dom';
 
@@ -32,6 +22,10 @@ import messages from './Board.messages';
 
 import './Board.css';
 import BoardTour from './BoardTour/BoardTour';
+import ImprovePhraseOutput from './ImprovePhraseOutput';
+import { resolveBoardName } from '../../helpers';
+import { ROW_SCAN_PASSES_BEFORE_RETURN } from './Board.constants';
+
 export class Board extends Component {
   static propTypes = {
     board: PropTypes.shape({
@@ -94,7 +88,10 @@ export class Board extends Component {
     isRootBoardTourEnabled: PropTypes.bool,
     isUnlockedTourEnabled: PropTypes.bool,
     disableTour: PropTypes.func,
-    copiedTiles: PropTypes.arrayOf(PropTypes.object)
+    copiedTiles: PropTypes.arrayOf(PropTypes.object),
+    setIsScroll: PropTypes.func,
+    isScroll: PropTypes.bool,
+    totalRows: PropTypes.number
   };
 
   static defaultProps = {
@@ -118,7 +115,45 @@ export class Board extends Component {
       openTitleDialog: false,
       titleDialogValue: props.board && props.board.name ? props.board.name : ''
     };
+
+    this.boardContainerRef = React.createRef();
+    this.fixedBoardContainerRef = React.createRef();
   }
+
+  // Tracks tiles focused during the current row descent to detect a full pass.
+  scanTileCycle = null;
+
+  // Row-column scanning: when a row's tiles are scanned one full pass without a
+  // selection, return to row-by-row scanning instead of looping the row forever.
+  handleScannerFocus = (element, scanner) => {
+    const { selectedPath, focusedId, elementsToIterate } = scanner.state;
+    const node = elementsToIterate[focusedId];
+    const isLeafLevel = node && !node.children;
+
+    // Only applies while iterating a row's tiles (container -> row -> tiles).
+    if (selectedPath.length < 2 || !isLeafLevel) {
+      this.scanTileCycle = null;
+      return;
+    }
+
+    const pathKey = selectedPath.join('/');
+    if (!this.scanTileCycle || this.scanTileCycle.pathKey !== pathKey) {
+      this.scanTileCycle = { pathKey, seen: new Set(), passes: 0 };
+    }
+
+    const cycle = this.scanTileCycle;
+    if (cycle.seen.has(focusedId)) {
+      cycle.passes += 1;
+      if (cycle.passes >= ROW_SCAN_PASSES_BEFORE_RETURN) {
+        this.scanTileCycle = null;
+        scanner.setSelectedPath(selectedPath.slice(0, -1));
+        return;
+      }
+      cycle.seen = new Set();
+    }
+
+    cycle.seen.add(focusedId);
+  };
 
   componentDidMount() {
     if (this.props.scannerSettings.active) {
@@ -126,26 +161,9 @@ export class Board extends Component {
     }
   }
 
-  handleTileClick = tile => {
-    const { onTileClick, isSelecting } = this.props;
-
-    if (tile.loadBoard && !isSelecting) {
-      this.tiles.scrollTop = 0;
-    }
-    onTileClick(tile);
-  };
-
-  handleTileFocus = tileId => {
+  handleTileFocus = (tileId) => {
     const { onFocusTile, board } = this.props;
     onFocusTile(tileId, board.id);
-  };
-
-  handleBoardKeyUp = event => {
-    const { onRequestPreviousBoard } = this.props;
-
-    if (event.keyCode === keycode('esc')) {
-      onRequestPreviousBoard();
-    }
   };
 
   handleBoardTitleClick = () => {
@@ -158,7 +176,7 @@ export class Board extends Component {
     });
   };
 
-  handleBoardTitleChange = event => {
+  handleBoardTitleChange = (event) => {
     const { value: titleDialogValue } = event.target;
     this.setState({ titleDialogValue });
   };
@@ -178,88 +196,6 @@ export class Board extends Component {
       titleDialogValue: this.props.board.name || this.props.board.id || ''
     });
   };
-
-  renderTiles(tiles) {
-    const {
-      isSelecting,
-      isSaving,
-      selectedTileIds,
-      displaySettings
-    } = this.props;
-
-    return tiles.map(tile => {
-      const isSelected = selectedTileIds.includes(tile.id);
-      const variant = Boolean(tile.loadBoard) ? 'folder' : 'button';
-
-      return (
-        <div key={tile.id}>
-          <Tile
-            backgroundColor={tile.backgroundColor}
-            borderColor={tile.borderColor}
-            variant={variant}
-            onClick={() => {
-              this.handleTileClick(tile);
-            }}
-            onFocus={() => {
-              this.handleTileFocus(tile.id);
-            }}
-          >
-            <Symbol
-              image={tile.image}
-              label={tile.label}
-              labelpos={displaySettings.labelPosition}
-            />
-
-            {isSelecting && !isSaving && (
-              <div className="CheckCircle">
-                {isSelected && (
-                  <CheckCircleIcon className="CheckCircle__icon" />
-                )}
-              </div>
-            )}
-          </Tile>
-        </div>
-      );
-    });
-  }
-
-  renderTileFixedBoard(tile) {
-    const {
-      isSelecting,
-      isSaving,
-      selectedTileIds,
-      displaySettings
-    } = this.props;
-
-    const isSelected = selectedTileIds.includes(tile.id);
-    const variant = Boolean(tile.loadBoard) ? 'folder' : 'button';
-
-    return (
-      <Tile
-        backgroundColor={tile.backgroundColor}
-        borderColor={tile.borderColor}
-        variant={variant}
-        onClick={() => {
-          this.handleTileClick(tile);
-        }}
-        onFocus={() => {
-          this.handleTileFocus(tile.id);
-        }}
-      >
-        <Symbol
-          image={tile.image}
-          label={tile.label}
-          labelpos={displaySettings.labelPosition}
-        />
-
-        {isSelecting && !isSaving && (
-          <div className="CheckCircle">
-            {isSelected && <CheckCircleIcon className="CheckCircle__icon" />}
-          </div>
-        )}
-      </Tile>
-    );
-  }
 
   render() {
     const {
@@ -285,6 +221,7 @@ export class Board extends Component {
       onBoardTypeChange,
       selectedTileIds,
       navigationSettings,
+      scannerSettings,
       deactivateScanner,
       publishBoard,
       emptyVoiceAlert,
@@ -297,23 +234,28 @@ export class Board extends Component {
       isUnlockedTourEnabled,
       disableTour,
       onCopyTiles,
-      onPasteTiles
+      onPasteTiles,
+      setIsScroll,
+      isScroll,
+      totalRows,
+      changeDefaultBoard,
+      improvedPhrase,
+      speak
     } = this.props;
 
-    const tiles = this.renderTiles(board.tiles);
-    const cols = DISPLAY_SIZE_GRID_COLS[this.props.displaySettings.uiSize];
     const isLoggedIn = !!userData.email;
 
     return (
       <Scanner
-        active={this.props.scannerSettings.active}
-        iterationInterval={this.props.scannerSettings.delay}
-        strategy={this.props.scannerSettings.strategy}
+        active={scannerSettings.active}
+        iterationInterval={scannerSettings.delay}
+        strategy={scannerSettings.strategy}
         onDeactivation={deactivateScanner}
+        onFocus={this.handleScannerFocus}
       >
         <div
           className={classNames('Board', {
-            'is-locked': this.props.isLocked
+            'is-locked': isLocked
           })}
         >
           <BoardTour
@@ -321,7 +263,8 @@ export class Board extends Component {
             isRootBoardTourEnabled={isRootBoardTourEnabled}
             isUnlockedTourEnabled={isUnlockedTourEnabled}
             disableTour={disableTour}
-            intl
+            intl={intl}
+            onDefaultBoardOptionClick={changeDefaultBoard}
           />
           <Scannable>
             <div
@@ -337,17 +280,18 @@ export class Board extends Component {
             className="Board__navbar"
             disabled={disableBackButton || isSelecting || isSaving}
             isLocked={isLocked}
-            isScannerActive={this.props.scannerSettings.active}
+            isScannerActive={scannerSettings.active}
             onBackClick={onRequestPreviousBoard}
             onLockClick={onLockClick}
             onDeactivateScannerClick={deactivateScanner}
             onLockNotify={onLockNotify}
-            title={board.name}
+            title={resolveBoardName(board, intl)}
             board={board}
             userData={userData}
             publishBoard={publishBoard}
             showNotification={this.props.showNotification}
           />
+
           {emptyVoiceAlert && (
             <Alert variant="filled" severity="error">
               {intl.formatMessage(messages.emptyVoiceAlert)}
@@ -400,67 +344,38 @@ export class Board extends Component {
             copiedTiles={this.props.copiedTiles}
           />
 
-          <Scannable>
-            <div
-              id="BoardTilesContainer"
-              className="Board__tiles"
-              onKeyUp={this.handleBoardKeyUp}
-              ref={ref => {
-                this.tiles = ref;
-              }}
-            >
-              {!board.isFixed &&
-                (tiles.length ? (
-                  <Grid
-                    board={board}
-                    edit={isSelecting && !isSaving}
-                    cols={cols}
-                    onLayoutChange={onLayoutChange}
-                  >
-                    {tiles}
-                  </Grid>
-                ) : (
-                  <EmptyBoard />
-                ))}
-
-              {board.isFixed && (
-                <FixedGrid
-                  order={board.grid ? board.grid.order : []}
-                  items={board.tiles}
-                  columns={
-                    board.grid ? board.grid.columns : DEFAULT_COLUMNS_NUMBER
-                  }
-                  rows={board.grid ? board.grid.rows : DEFAULT_ROWS_NUMBER}
-                  dragAndDropEnabled={isSelecting}
-                  renderItem={item => this.renderTileFixedBoard(item)}
-                  onItemDrop={onTileDrop}
-                />
-              )}
-
-              <EditGridButtons
-                active={isFixedBoard && isSelecting && !isSaving ? true : false}
-                columns={
-                  board.grid ? board.grid.columns : DEFAULT_COLUMNS_NUMBER
-                }
-                rows={board.grid ? board.grid.rows : DEFAULT_ROWS_NUMBER}
-                onAddRemoveRow={onAddRemoveRow}
-                onAddRemoveColumn={onAddRemoveColumn}
-              />
-            </div>
-          </Scannable>
-
-          <NavigationButtons
-            active={
-              navigationSettings.caBackButtonActive &&
-              !isSelecting &&
-              !isSaving &&
-              !this.props.scannerSettings.active
-            }
+          <BoardGrid
+            board={board}
+            displaySettings={this.props.displaySettings}
+            navigationSettings={navigationSettings}
+            scannerSettings={scannerSettings}
+            isSelecting={isSelecting}
+            isSaving={isSaving}
+            isFixedBoard={isFixedBoard}
+            selectedTileIds={selectedTileIds}
+            intl={intl}
+            onTileClick={this.props.onTileClick}
+            onFocusTile={this.handleTileFocus}
+            onTileDrop={onTileDrop}
+            onLayoutChange={onLayoutChange}
+            onAddRemoveRow={onAddRemoveRow}
+            onAddRemoveColumn={onAddRemoveColumn}
+            onRequestPreviousBoard={onRequestPreviousBoard}
+            onRequestToRootBoard={onRequestToRootBoard}
+            setIsScroll={setIsScroll}
+            isScroll={isScroll}
+            totalRows={totalRows}
+            boardContainerRef={this.boardContainerRef}
+            fixedBoardContainerRef={this.fixedBoardContainerRef}
             navHistory={this.props.navHistory}
-            previousBoard={onRequestPreviousBoard}
-            toRootBoard={onRequestToRootBoard}
           />
 
+          {navigationSettings.improvePhraseActive && (
+            <ImprovePhraseOutput
+              improvedPhrase={improvedPhrase}
+              speak={speak}
+            />
+          )}
           <Dialog
             open={this.state.openTitleDialog}
             aria-labelledby="board-dialog-title"

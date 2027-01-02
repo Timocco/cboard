@@ -1,4 +1,48 @@
 import { addLocaleData } from 'react-intl';
+import arLocaleData from 'react-intl/locale-data/ar';
+import beLocaleData from 'react-intl/locale-data/be';
+import bgLocaleData from 'react-intl/locale-data/bg';
+import bnLocaleData from 'react-intl/locale-data/bn';
+import csLocaleData from 'react-intl/locale-data/cs';
+import daLocaleData from 'react-intl/locale-data/da';
+import deLocaleData from 'react-intl/locale-data/de';
+import elLocaleData from 'react-intl/locale-data/el';
+import enLocaleData from 'react-intl/locale-data/en';
+import esLocaleData from 'react-intl/locale-data/es';
+import faLocaleData from 'react-intl/locale-data/fa';
+import fiLocaleData from 'react-intl/locale-data/fi';
+import frLocaleData from 'react-intl/locale-data/fr';
+import heLocaleData from 'react-intl/locale-data/he';
+import hiLocaleData from 'react-intl/locale-data/hi';
+import hrLocaleData from 'react-intl/locale-data/hr';
+import huLocaleData from 'react-intl/locale-data/hu';
+import idLocaleData from 'react-intl/locale-data/id';
+import itLocaleData from 'react-intl/locale-data/it';
+import jaLocaleData from 'react-intl/locale-data/ja';
+import kmLocaleData from 'react-intl/locale-data/km';
+import koLocaleData from 'react-intl/locale-data/ko';
+import loLocaleData from 'react-intl/locale-data/lo';
+import mkLocaleData from 'react-intl/locale-data/mk';
+import mlLocaleData from 'react-intl/locale-data/ml';
+import nbLocaleData from 'react-intl/locale-data/nb';
+import neLocaleData from 'react-intl/locale-data/ne';
+import nlLocaleData from 'react-intl/locale-data/nl';
+import noLocaleData from 'react-intl/locale-data/no';
+import plLocaleData from 'react-intl/locale-data/pl';
+import ptLocaleData from 'react-intl/locale-data/pt';
+import roLocaleData from 'react-intl/locale-data/ro';
+import ruLocaleData from 'react-intl/locale-data/ru';
+import siLocaleData from 'react-intl/locale-data/si';
+import skLocaleData from 'react-intl/locale-data/sk';
+import sqLocaleData from 'react-intl/locale-data/sq';
+import srLocaleData from 'react-intl/locale-data/sr';
+import svLocaleData from 'react-intl/locale-data/sv';
+import thLocaleData from 'react-intl/locale-data/th';
+import trLocaleData from 'react-intl/locale-data/tr';
+import ukLocaleData from 'react-intl/locale-data/uk';
+import viLocaleData from 'react-intl/locale-data/vi';
+import zhLocaleData from 'react-intl/locale-data/zh';
+import zuLocaleData from 'react-intl/locale-data/zu';
 import { alpha3TToAlpha2 } from '@cospired/i18n-iso-languages';
 import { alpha3ToAlpha2 } from 'i18n-iso-countries';
 
@@ -7,19 +51,54 @@ import { EMPTY_VOICES } from './providers/SpeechProvider/SpeechProvider.constant
 
 const splitLangRgx = /[_-]+/;
 
-APP_LANGS.forEach(lang => {
-  const locale = lang.slice(0, 2);
-  var localeData = null;
-  try {
-    localeData = require(`react-intl/locale-data/${locale}`);
-  } catch (err) {
-    console.log(err.message);
-    console.log(locale);
-  }
-  if (localeData) {
-    addLocaleData(localeData);
-  }
-});
+// One static import per APP_LANGS prefix, so the bundle holds only these
+// locales. Add an import here when adding a language; a test checks it.
+addLocaleData([
+  ...arLocaleData,
+  ...beLocaleData,
+  ...bgLocaleData,
+  ...bnLocaleData,
+  ...csLocaleData,
+  ...daLocaleData,
+  ...deLocaleData,
+  ...elLocaleData,
+  ...enLocaleData,
+  ...esLocaleData,
+  ...faLocaleData,
+  ...fiLocaleData,
+  ...frLocaleData,
+  ...heLocaleData,
+  ...hiLocaleData,
+  ...hrLocaleData,
+  ...huLocaleData,
+  ...idLocaleData,
+  ...itLocaleData,
+  ...jaLocaleData,
+  ...kmLocaleData,
+  ...koLocaleData,
+  ...loLocaleData,
+  ...mkLocaleData,
+  ...mlLocaleData,
+  ...nbLocaleData,
+  ...neLocaleData,
+  ...nlLocaleData,
+  ...noLocaleData,
+  ...plLocaleData,
+  ...ptLocaleData,
+  ...roLocaleData,
+  ...ruLocaleData,
+  ...siLocaleData,
+  ...skLocaleData,
+  ...sqLocaleData,
+  ...srLocaleData,
+  ...svLocaleData,
+  ...thLocaleData,
+  ...trLocaleData,
+  ...ukLocaleData,
+  ...viLocaleData,
+  ...zhLocaleData,
+  ...zuLocaleData
+]);
 
 export async function importTranslation(lang) {
   return await import(`./translations/${lang}.json`);
@@ -70,11 +149,11 @@ export function getDefaultLang(langs) {
 }
 
 export function getVoicesLangs(voices) {
-  let langs = [...new Set(voices.map(voice => voice.lang))].sort();
-  langs = langs.map(lang => standardizeLanguageCode(lang));
-  langs = langs.map(lang => normalizeLanguageCode(lang));
+  let langs = [...new Set(voices.map((voice) => voice.lang))].sort();
+  langs = langs.map((lang) => standardizeLanguageCode(lang));
+  langs = langs.map((lang) => normalizeLanguageCode(lang));
   langs = [...new Set(langs)].sort();
-  return langs.filter(lang => APP_LANGS.includes(lang));
+  return langs.filter((lang) => APP_LANGS.includes(lang));
 }
 
 export function getSupportedLangs(voices) {
@@ -97,7 +176,7 @@ export function getSupportedLangs(voices) {
         supportedLangs.push('pt-TL');
       }
       //Delete zu from supportedLangs
-      supportedLangs = supportedLangs.filter(lang => !lang.startsWith('zu-'));
+      supportedLangs = supportedLangs.filter((lang) => !lang.startsWith('zu-'));
     }
   }
   return supportedLangs;
@@ -105,15 +184,17 @@ export function getSupportedLangs(voices) {
 
 export function filterLocalLangs(voices) {
   let localVoices = [
-    ...new Set(voices.filter(voice => voice.voiceSource === 'local'))
+    ...new Set(voices.filter((voice) => voice.voiceSource === 'local'))
   ].sort();
-  let localLangs = localVoices.map(voice => voice.lang);
-  localLangs = localLangs.map(lang => standardizeLanguageCode(lang));
-  localLangs = localLangs.map(lang => normalizeLanguageCode(lang));
+  let localLangs = localVoices.map((voice) => voice.lang);
+  localLangs = localLangs.map((lang) => standardizeLanguageCode(lang));
+  localLangs = localLangs.map((lang) => normalizeLanguageCode(lang));
   localLangs = [...new Set(localLangs)].sort();
+  //hack to allow download sr-RS like sr-SP
+  if (localLangs.includes('sr-RS')) localLangs.push('sr-SP');
   //Delete zu from localLangs
   return localLangs.filter(
-    lang => APP_LANGS.includes(lang) && !lang.startsWith('zu-')
+    (lang) => APP_LANGS.includes(lang) && !lang.startsWith('zu-')
   );
 }
 
@@ -126,7 +207,7 @@ export function getVoiceURI(language, voices) {
 
   // special case for tetum-language
   if (language === 'pt-TL') {
-    const langs = voices.map(voice => voice.lang);
+    const langs = voices.map((voice) => voice.lang);
     if (langs.includes('pt-PT')) {
       language = 'pt-PT';
     } else if (langs.includes('pt-BR')) {
@@ -135,7 +216,7 @@ export function getVoiceURI(language, voices) {
   }
 
   const nVoice = nVoices.find(
-    voice => voice.lang.substring(0, 2) === language.substring(0, 2)
+    (voice) => voice.lang.substring(0, 2) === language.substring(0, 2)
   );
   return typeof nVoice !== 'undefined' ? nVoice.voiceURI : EMPTY_VOICES;
 }

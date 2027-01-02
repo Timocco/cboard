@@ -57,6 +57,10 @@ export default defineMessages({
     id: 'cboard.components.Settings.Language.finnish',
     defaultMessage: 'Finnish'
   },
+  fa: {
+    id: 'cboard.components.Settings.Language.persian',
+    defaultMessage: 'Persian'
+  },
   fr: {
     id: 'cboard.components.Settings.Language.french',
     defaultMessage: 'French'
@@ -97,6 +101,10 @@ export default defineMessages({
     id: 'cboard.components.Settings.Language.korean',
     defaultMessage: 'Korean'
   },
+  lo: {
+    id: 'cboard.components.Settings.Language.lao',
+    defaultMessage: 'Lao'
+  },
   me: {
     id: 'cboard.components.Settings.Language.montenegrin',
     defaultMessage: 'Montenegrin'
@@ -104,6 +112,14 @@ export default defineMessages({
   mk: {
     id: 'cboard.components.Settings.Language.macedonian',
     defaultMessage: 'Macedonian'
+  },
+  ml: {
+    id: 'cboard.components.Settings.Language.malayalam',
+    defaultMessage: 'Malayalam'
+  },
+  nb: {
+    id: 'cboard.components.Settings.Language.norwegian',
+    defaultMessage: 'Norwegian'
   },
   ne: {
     id: 'cboard.components.Settings.Language.nepali',
@@ -176,6 +192,10 @@ export default defineMessages({
   sq: {
     id: 'cboard.components.Settings.Language.albanian',
     defaultMessage: 'Albanian'
+  },
+  srme: {
+    id: 'cboard.components.Settings.Language.montenegrin',
+    defaultMessage: 'Montenegrin'
   },
   ttsEnginesSubheader: {
     id: 'cboard.components.Settings.Language.ttsEnginesSubheader',
@@ -261,5 +281,9 @@ export default defineMessages({
   instaledLangSuccesNotification: {
     id: 'cboard.components.Settings.Language.instaledLangSuccesNotification',
     defaultMessage: 'Language installed successfully'
+  },
+  noVoicesAvailable: {
+    id: 'cboard.components.Settings.Language.noVoicesAvailable',
+    defaultMessage: 'No voices available'
   }
 });

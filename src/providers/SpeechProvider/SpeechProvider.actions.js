@@ -8,9 +8,15 @@ import {
   CHANGE_VOICE,
   CHANGE_PITCH,
   CHANGE_RATE,
+  CHANGE_ELEVENLABS_API_KEY,
   START_SPEECH,
   END_SPEECH,
-  CANCEL_SPEECH
+  CANCEL_SPEECH,
+  CACHE_ELEVENLABS_VOICES,
+  CHANGE_ELEVENLABS_STABILITY,
+  CHANGE_ELEVENLABS_SIMILARITY,
+  CHANGE_ELEVENLABS_STYLE,
+  RESET_ELEVENLABS_SETTINGS
 } from './SpeechProvider.constants';
 
 import {
@@ -24,6 +30,7 @@ import {
   filterLocalLangs
 } from '../../i18n';
 import tts from './tts';
+import { showNotification } from '../../components/Notifications/Notifications.actions';
 
 export function requestVoices() {
   return {
@@ -60,12 +67,12 @@ export function getTtsEngines() {
 }
 
 export function setTtsEngine(selectedTtsEngineName) {
-  return async dispatch => {
+  return async (dispatch) => {
     dispatch(requestTtsEngine());
     try {
       const engineAvailable = tts
         .getTtsEngines()
-        .map(tts => tts.name)
+        .map((tts) => tts.name)
         .includes(selectedTtsEngineName);
       const engineName = engineAvailable
         ? selectedTtsEngineName
@@ -76,6 +83,7 @@ export function setTtsEngine(selectedTtsEngineName) {
         throw new Error('TTS engine does not have a language.');
       }
     } catch (err) {
+      console.error('Error setting TTS engine:', err.message);
       throw new Error('TTS engine selection error on setTtsEngine');
     }
   };
@@ -87,6 +95,7 @@ export function updateLangSpeechStatus(voices) {
       const supportedLangs = getSupportedLangs(voices);
 
       if (!supportedLangs.length) {
+        dispatch(setLangs([], []));
         throw new Error('TTS engine does not have a supported language.');
       }
       const localLangs = filterLocalLangs(voices);
@@ -104,7 +113,7 @@ export function updateLangSpeechStatus(voices) {
       if (
         getState().speech.options.lang.substring(0, 2) !== lang.substring(0, 2)
       ) {
-        const uris = voices.map(v => {
+        const uris = voices.map((v) => {
           return v.voiceURI;
         });
         let voiceURI = '';
@@ -134,10 +143,17 @@ export function getTtsDefaultEngine() {
 }
 
 export function changeVoice(voiceURI, lang) {
-  return {
-    type: CHANGE_VOICE,
-    voiceURI,
-    lang
+  return (dispatch, getState) => {
+    const isCloud =
+      getState().speech.voices.find((v) => v.voiceURI === voiceURI)
+        ?.voiceSource === 'cloud';
+    if (isCloud) dispatch(showNotification('', 'cloudVoiceIsSeted'));
+    dispatch({
+      type: CHANGE_VOICE,
+      voiceURI,
+      lang,
+      isCloud
+    });
   };
 }
 
@@ -155,24 +171,84 @@ export function changeRate(rate) {
   };
 }
 
+export function changeElevenLabsApiKey(elevenLabsApiKey) {
+  return {
+    type: CHANGE_ELEVENLABS_API_KEY,
+    elevenLabsApiKey
+  };
+}
+
 export function getVoices() {
-  return async dispatch => {
+  return async (dispatch, getState) => {
     let voices = [];
     dispatch(requestVoices());
+
+    const { elevenLabsCache } = getState().speech;
+
+    const isCacheValid =
+      elevenLabsCache.timestamp &&
+      elevenLabsCache.voices.length > 0 &&
+      Date.now() - elevenLabsCache.timestamp < elevenLabsCache.ttl;
+
     try {
+      const localizeSerbianVoicesNames = (voiceName, voiceLang) => {
+        if (voiceLang?.startsWith('sr')) {
+          const getNativeNameOfDialect = (lang) => {
+            if (lang === 'sr-ME') return 'Crnogorski jezik';
+            if (lang === 'sr-SP') return 'Српски језик';
+            if (lang === 'sr-RS') return 'Srpski jezik';
+          };
+          return `${voiceName} - ${getNativeNameOfDialect(voiceLang)}`;
+        }
+        return voiceName;
+      };
+
       const pvoices = await tts.getVoices();
+
+      const elevenLabsVoices = pvoices.filter(
+        (v) => v.voiceSource === 'elevenlabs'
+      );
+      const otherVoices = pvoices.filter((v) => v.voiceSource !== 'elevenlabs');
+
+      let allVoices = [];
+
+      if (elevenLabsVoices.length > 0) {
+        dispatch(cacheElevenLabsVoices(elevenLabsVoices));
+        allVoices = pvoices;
+      } else if (isCacheValid) {
+        allVoices = [...otherVoices, ...elevenLabsCache.voices];
+      } else if (elevenLabsCache.voices.length > 0) {
+        console.warn('Using expired ElevenLabs cache due to fetch failure');
+        allVoices = [...otherVoices, ...elevenLabsCache.voices];
+      } else {
+        allVoices = pvoices;
+      }
+
       // some TTS engines do return invalid voices, so we filter them
       const regex = new RegExp('^[a-zA-Z]{2,}-$', 'g');
-      const fvoices = pvoices.filter(voice => !regex.test(voice.lang));
+      const fvoices = allVoices.filter((voice) => !regex.test(voice.lang));
       voices = fvoices.map(
-        ({ voiceURI, lang, name, Locale, ShortName, DisplayName, Gender }) => {
+        ({
+          voiceURI,
+          lang,
+          name,
+          Locale,
+          ShortName,
+          DisplayName,
+          Gender,
+          voiceSource,
+          voice_id
+        }) => {
           let voice = {};
           if (lang) {
             voice.lang = lang;
           } else if (Locale) {
             voice.lang = Locale;
           }
-          if (voiceURI) {
+          if (voiceSource) {
+            voice.voiceSource = voiceSource;
+            voice.voiceURI = voiceURI;
+          } else if (voiceURI) {
             voice.voiceURI = voiceURI;
             voice.voiceSource = 'local';
           } else if (ShortName) {
@@ -184,9 +260,17 @@ export function getVoices() {
           } else if (DisplayName) {
             voice.name = `${DisplayName} (${voice.lang}) - ${Gender}`;
           }
+          voice.name = localizeSerbianVoicesNames(voice.name, voice.lang);
+
+          // Include voice_id for ElevenLabs voices
+          if (voice_id) {
+            voice.voice_id = voice_id;
+          }
+
           return voice;
         }
       );
+
       dispatch(receiveVoices(voices));
     } catch (err) {
       console.error(err.message);
@@ -213,26 +297,85 @@ function endSpeech() {
 }
 
 export function cancelSpeech() {
-  return dispatch => {
+  return (dispatch) => {
     dispatch({
       type: CANCEL_SPEECH,
       isSpeaking: false
     });
-    tts.cancel();
+    try {
+      tts.cancel();
+    } catch (error) {
+      console.error(error);
+    }
   };
 }
 
 export function speak(text, onend = () => {}) {
   return (dispatch, getState) => {
     const options = getState().speech.options;
+    const setCloudSpeakAlertTimeout = () => {
+      const REASONABLE_TIME_TO_AWAIT = 5000;
+      return setTimeout(() => {
+        dispatch(showNotification('', 'cloudSpeakError'));
+      }, REASONABLE_TIME_TO_AWAIT);
+    };
     dispatch(startSpeech(text));
 
-    tts.speak(text, {
-      ...options,
-      onend: event => {
-        onend();
-        dispatch(endSpeech());
-      }
-    });
+    tts.speak(
+      text,
+      {
+        ...options,
+        onend: (event) => {
+          onend();
+          dispatch(endSpeech());
+          if (event?.error) dispatch(showNotification('', 'cloudSpeakError'));
+        }
+      },
+      setCloudSpeakAlertTimeout
+    );
+  };
+}
+
+export function cacheElevenLabsVoices(voices) {
+  return {
+    type: CACHE_ELEVENLABS_VOICES,
+    voices
+  };
+}
+
+export function setCurrentVoiceSource() {
+  return (dispatch, getState) => {
+    const { isCloud = null, voiceURI, lang } = getState().speech.options;
+    if (isCloud === null && !!voiceURI && !!lang) {
+      dispatch(changeVoice(voiceURI, lang));
+      return;
+    }
+  };
+}
+
+export function changeElevenLabsStability(stability) {
+  return {
+    type: CHANGE_ELEVENLABS_STABILITY,
+    stability
+  };
+}
+
+export function changeElevenLabsSimilarity(similarity) {
+  return {
+    type: CHANGE_ELEVENLABS_SIMILARITY,
+    similarity
+  };
+}
+
+export function changeElevenLabsStyle(style) {
+  return {
+    type: CHANGE_ELEVENLABS_STYLE,
+    style
+  };
+}
+
+export function resetElevenLabsSettings() {
+  return {
+    type: RESET_ELEVENLABS_SETTINGS
   };
 }

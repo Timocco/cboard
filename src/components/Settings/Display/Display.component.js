@@ -54,6 +54,12 @@ class Display extends React.Component {
     });
   };
 
+  toggleIncreaseOutputButtons = () => {
+    this.setState({
+      increaseOutputButtons: !this.state.increaseOutputButtons
+    });
+  };
+
   toggleDarkTheme = () => {
     this.setState({
       darkThemeActive: !this.state.darkThemeActive
@@ -70,7 +76,7 @@ class Display extends React.Component {
   renderFontFamilySelect() {
     const name = 'fontFamily';
     const actualFont = FONTS_FAMILIES.filter(
-      font => font.fontName === this.state[name]
+      (font) => font.fontName === this.state[name]
     )[0];
 
     return (
@@ -80,10 +86,10 @@ class Display extends React.Component {
           id={name}
           name={name}
           value={actualFont?.fontName || DEFAULT_FONT_FAMILY}
-          onChange={e => this.onDisplaySettingsChange(name, e)}
+          onChange={(e) => this.onDisplaySettingsChange(name, e)}
           style={{ fontFamily: actualFont?.fontFamily }}
         >
-          {FONTS_FAMILIES.map(font => (
+          {FONTS_FAMILIES.map((font) => (
             <MenuItem
               key={font?.fontName}
               value={font?.fontName}
@@ -105,7 +111,7 @@ class Display extends React.Component {
           id={name}
           name={name}
           value={this.state[name]}
-          onChange={e => this.onDisplaySettingsChange(name, e)}
+          onChange={(e) => this.onDisplaySettingsChange(name, e)}
         >
           <MenuItem
             value={
@@ -213,6 +219,28 @@ class Display extends React.Component {
                 <Switch
                   checked={this.state.hideOutputActive}
                   onChange={this.toggleHideOutput}
+                  value="active"
+                  color="secondary"
+                />
+              </ListItemSecondaryAction>
+            </ListItem>
+            <Divider />
+            <ListItem>
+              <ListItemText
+                className="Display__ListItemText"
+                primary={
+                  <FormattedMessage {...messages.outputIncreaseButtons} />
+                }
+                secondary={
+                  <FormattedMessage
+                    {...messages.outputIncreaseButtonsSecondary}
+                  />
+                }
+              />
+              <ListItemSecondaryAction>
+                <Switch
+                  checked={this.state.increaseOutputButtons ? true : false}
+                  onChange={this.toggleIncreaseOutputButtons}
                   value="active"
                   color="secondary"
                 />

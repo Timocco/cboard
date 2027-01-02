@@ -1,10 +1,13 @@
 import * as actions from '../SpeechProvider.actions';
 import * as types from '../SpeechProvider.constants';
+import tts from '../tts';
 
 import configureMockStore from 'redux-mock-store';
 import thunk from 'redux-thunk';
 const middlewares = [thunk];
 const mockStore = configureMockStore(middlewares);
+
+rs.mock('../../../store');
 
 let initialState;
 initialState = {
@@ -53,23 +56,11 @@ initialState = {
     voices: []
   }
 };
-let voices = [
-  { voiceURI: 'Google Deutsch', lang: 'de-DE', name: 'Google Deutsch' },
-  { voiceURI: 'Google US English', lang: 'en-US', name: 'Google US English' },
-  {
-    voiceURI: 'Google UK English Female',
-    lang: 'en-GB',
-    name: 'Google UK English Female'
-  },
-  {
-    voiceURI: 'Google UK English Male',
-    lang: 'en-GB',
-    name: 'Google UK English Male'
-  },
-  { voiceURI: 'Google español', lang: 'es-ES', name: 'Google español' }
-];
-
 describe('actions', () => {
+  afterEach(() => {
+    rs.restoreAllMocks();
+  });
+
   it('should create an action to request voices', () => {
     const expectedAction = {
       type: types.REQUEST_VOICES
@@ -93,10 +84,13 @@ describe('actions', () => {
     const expectedAction = {
       type: types.CHANGE_VOICE,
       voiceURI,
-      lang
+      lang,
+      isCloud: false
     };
 
-    expect(actions.changeVoice(voiceURI, lang)).toEqual(expectedAction);
+    const store = mockStore(initialState);
+    store.dispatch(actions.changeVoice(voiceURI, lang));
+    expect(store.getActions()).toEqual([expectedAction]);
   });
 
   it('should create an action to change pitch', () => {
@@ -116,14 +110,43 @@ describe('actions', () => {
     };
     expect(actions.changeRate(rate)).toEqual(expectedAction);
   });
-  it('should create an action to cancelSpeech', () => {
-    const dispatch = jest.fn();
-    actions.cancelSpeech()(dispatch);
-  });
-  it('should create an action to speak ', () => {
+  it('should cancel speech in the store and in the tts engine', () => {
+    const cancel = rs.spyOn(tts, 'cancel').mockImplementation(() => {});
     const store = mockStore(initialState);
-    const onend = jest.fn();
-    const dispatch = jest.fn();
-    store.dispatch(actions.speak('aaa', onend(dispatch)));
+
+    store.dispatch(actions.cancelSpeech());
+
+    expect(store.getActions()).toEqual([
+      { type: types.CANCEL_SPEECH, isSpeaking: false }
+    ]);
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('should start speech, then end it when the tts engine finishes', () => {
+    const speak = rs.spyOn(tts, 'speak').mockImplementation(() => {});
+    const store = mockStore(initialState);
+    const onend = rs.fn();
+
+    store.dispatch(actions.speak('aaa', onend));
+
+    const startAction = {
+      type: types.START_SPEECH,
+      isSpeaking: true,
+      text: 'aaa'
+    };
+    expect(store.getActions()).toEqual([startAction]);
+    expect(speak).toHaveBeenCalledTimes(1);
+    const [text, options] = speak.mock.calls[0];
+    expect(text).toBe('aaa');
+    expect(options).toMatchObject(initialState.speech.options);
+    expect(onend).not.toHaveBeenCalled();
+
+    options.onend();
+
+    expect(onend).toHaveBeenCalledTimes(1);
+    expect(store.getActions()).toEqual([
+      startAction,
+      { type: types.END_SPEECH, isSpeaking: false }
+    ]);
   });
 });
